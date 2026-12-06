@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "Strombild: stocks and flows as a runnable language"
+abstract: "A stock-and-flow language for how much of something there is over time, aimed at physiology and pharmacology. Rate laws are declared, never inferred; a model that cannot justify a rate says so instead of defaulting one."
+type: software
+authors:
+  - family-names: "Schwartz"
+    given-names: "Jeremy"
+    # orcid: "https://orcid.org/0000-0000-0000-0000"   # add if you have one
+license: MIT
+repository-code: "https://github.com/fndtnio/Strombild"
+url: "https://fndtn.io"
+keywords:
+  - "dsl"
+  - "systems biology"
+  - "simulation"
+  - "physiology"
+  - "stock and flow"
+  - "dynamical systems"
+  - "javascript"
+version: 0.1.0
+date-released: 2026-12-06

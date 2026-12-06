@@ -1,0 +1,22 @@
+{
+  "title": "Strombild: stocks and flows as a runnable language",
+  "description": "A stock-and-flow language for how much of something there is over time, aimed at physiology and pharmacology. Rate laws are declared, never inferred; a model that cannot justify a rate says so instead of defaulting one.",
+  "upload_type": "software",
+  "license": "mit",
+  "creators": [
+    {
+      "name": "Schwartz, Jeremy",
+      "affiliation": "fndtn"
+    }
+  ],
+  "keywords": [
+    "dsl",
+    "systems biology",
+    "simulation",
+    "physiology",
+    "stock and flow",
+    "dynamical systems",
+    "javascript"
+  ],
+  "access_right": "open"
+}
