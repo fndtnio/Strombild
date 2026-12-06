@@ -1689,3 +1689,432 @@ test("mg25: the ringing is the lifespan's, not the isotope's", () => {
   const firstPeak = coh.findIndex((v, i) => i > 0 && i < coh.length - 1 && v > coh[i - 1] && v > coh[i + 1]) + 1;
   assert.ok(Math.abs(firstPeak - 120) <= 5, `first peak at day ${firstPeak}, want ~120`);
 });
+
+/* ---------------- orbit (measuring a trajectory that never settles) ---------------- */
+
+// `trace` is the classifier the two readings share; drive it directly first, so a
+// failure tells us whether the measurement or the model moved.
+test("trace: a flat line is at rest, not an oscillation with a period", () => {
+  const flat = new Array(1000).fill(4.2);
+  const r = S.trace(flat, 0.02);
+  assert.equal(r.kind, "rest");
+  assert.equal(r.period, null);
+  assert.equal(r.cycles, 0);
+  assert.ok(near(r.mean, 4.2, 1e-9));
+});
+
+// THE REASON THE AMPLITUDE FLOOR EXISTS. A stock standing still still wobbles in
+// the last bits of a float, and every one of those wobbles crosses the mean.
+// Counting them hands back a confident period for a trajectory going nowhere.
+test("trace: float noise on a resting stock does not become a period", () => {
+  const noisy = Array.from({ length: 2000 }, (_, i) => 9.8 + (i % 2 ? 1e-12 : -1e-12));
+  const r = S.trace(noisy, 0.02);
+  assert.equal(r.kind, "rest", "noise at 1e-12 is not a rhythm");
+  assert.equal(r.period, null);
+});
+
+test("trace: a clean sine reports its own period and amplitude", () => {
+  const sub = 0.02, P = 7;
+  const xs = Array.from({ length: Math.round(40 * P / sub) }, (_, i) => 5 + 3 * Math.sin(2 * Math.PI * i * sub / P));
+  const r = S.trace(xs, sub);
+  assert.equal(r.kind, "oscillation");
+  assert.ok(near(r.period, P, 0.02), `period ${r.period}, want ${P}`);
+  assert.ok(near(r.amplitude, 6, 0.02), `amplitude ${r.amplitude}, want 6`);
+  assert.ok(near(r.frequency, 1 / P, 1e-3));
+});
+
+// a transient the window was too short to resolve must NOT be handed a period —
+// it is moving, but it has not turned yet.
+test("trace: a monotone ramp is drift, not a one-cycle oscillation", () => {
+  const ramp = Array.from({ length: 1000 }, (_, i) => i * 0.01);
+  const r = S.trace(ramp, 0.02);
+  assert.equal(r.kind, "drift");
+  assert.equal(r.period, null);
+});
+
+test("orbit: the cell-cycle clock's period, which equilibria cannot report", () => {
+  const { model } = ok(fs.readFileSync(path.join(DIR, "cell-cycle.strombild"), "utf8"));
+  const o = S.orbit(model, "cyclin", { warm: 200, run: 400 });
+  assert.equal(o.kind, "oscillation");
+  assert.ok(o.period > 25 && o.period < 40, `cell-cycle period ~32, got ${o.period}`);
+  assert.ok(o.cycles >= 8, `enough cycles to average over: ${o.cycles}`);
+  // the limit cycle neither grows nor decays: the second half matches the first
+  const a = S.orbit(model, "cyclin", { warm: 200, run: 200 });
+  const b = S.orbit(model, "cyclin", { warm: 400, run: 200 });
+  assert.ok(near(a.amplitude, b.amplitude, 0.1), `amplitude holds: ${a.amplitude} vs ${b.amplitude}`);
+});
+
+test("orbit: a settling model rests, and a missing node returns null", () => {
+  const { model } = ok(`
+    node tub : range(0, 50)
+    external faucet
+    external drain
+    faucet -> tub : constant(c = 3)
+    tub -> drain  : proportional(of = tub, k = 0.1)`);
+  const o = S.orbit(model, "tub", { warm: 300, run: 200 });
+  assert.equal(o.kind, "rest");
+  assert.ok(near(o.mean, 30, 0.01), `settles at 30, got ${o.mean}`);
+  assert.equal(S.orbit(model, "nope"), null);
+});
+
+/* ---------------- calcium-decode (a rhythm read against a threshold) ---------------- */
+
+const CALC = fs.readFileSync(path.join(DIR, "calcium-decode.strombild"), "utf8");
+const calcAt = vmem => ok(CALC.replace("node vmem       : range(0, 10), init(3)",
+                                       `node vmem       : range(0, 10), init(${vmem})`)).model;
+// 31 columns / settle 300 / window 150 is the cheapest setting that still
+// separates every boundary below; 61 / 400 / 200 gives the same answers at 2.6x
+// the cost. The aliasing test overrides it, because showing a scatter needs
+// resolution to scatter across.
+const calcScan = (vmem, opts = {}) =>
+  S.fateScan(calcAt(vmem), "ip3", ["integrator", "follower"],
+             { samples: 31, settle: 300, average: 150, orbit: "calcium", ...opts });
+
+// PART 1 — the ring. Three regimes, two of which are a stock sitting still, so
+// only a measurement separates them.
+test("calcium-decode: the knob buys three regimes, not two", () => {
+  const m = calcAt(3);
+  const kind = ip3 => S.orbit(m, "calcium", { pin: { ip3 } });
+  const quiet = kind(1.0), plateau = kind(1.5), rhythm = kind(3);
+  assert.equal(quiet.kind, "rest");
+  assert.equal(plateau.kind, "rest", "a raised plateau is still a stock at rest");
+  assert.equal(rhythm.kind, "oscillation");
+  // the two resting regimes are told apart by level, not by motion
+  assert.ok(plateau.mean > quiet.mean * 8,
+    `plateau (${plateau.mean.toFixed(2)}) sits far above quiet (${quiet.mean.toFixed(2)})`);
+});
+
+test("calcium-decode: ip3 sets the RATE — period falls monotonically", () => {
+  const m = calcAt(3);
+  const per = [1.75, 2, 2.5, 3, 4, 5, 6].map(ip3 => S.orbit(m, "calcium", { pin: { ip3 } }).period);
+  assert.ok(per.every(p => p != null), "every level in the band oscillates");
+  for (let i = 1; i < per.length; i++)
+    assert.ok(per[i] < per[i - 1], `period must fall: ${per[i - 1]} -> ${per[i]} at index ${i}`);
+  assert.ok(per[0] / per[per.length - 1] > 3,
+    `frequency spans more than 3x: ${per[0].toFixed(1)} down to ${per[per.length - 1].toFixed(1)}`);
+});
+
+// PART 2 — the decoders. The claim is that the leak rate decides what a readout
+// can see, and nothing else differs between these two.
+test("calcium-decode: the fast readout is blind to rate, the slow one is not", () => {
+  const sc = calcScan(3);
+  assert.equal(sc.boundaries.follower, null,
+    "follower never latches on average at any drive");
+  assert.ok(sc.boundaries.integrator != null, "integrator does latch");
+  // ...while follower's PEAKS clear the same line on every spike. That gap between
+  // peak and average is exactly why the scan needed a window.
+  const o = S.orbit(calcAt(3), "follower", { pin: { ip3: 3 } });
+  assert.ok(o.max > sc.lines.follower,
+    `follower peaks (${o.max.toFixed(2)}) above its line (${sc.lines.follower})`);
+  assert.ok(o.mean < sc.lines.follower,
+    `but averages (${o.mean.toFixed(2)}) below it`);
+});
+
+test("calcium-decode: the integrator latches on a contiguous band, not a scatter", () => {
+  const on = calcScan(3).columns.map(c => c.on.integrator);
+  let flips = 0;
+  for (let i = 1; i < on.length; i++) if (on[i] !== on[i - 1]) flips++;
+  assert.equal(flips, 1, `one boundary, not aliasing: ${flips} transitions`);
+  assert.equal(on[on.length - 1], true, "the high-frequency end is ON");
+  assert.equal(on[0], false, "the quiet end is OFF");
+});
+
+// THE REVIEW'S CLAIM: a depolarised cell needs less to cross the same threshold.
+test("calcium-decode: resting potential lowers the frequency a cell demands", () => {
+  const rows = [0, 3, 6, 9].map(vmem => {
+    const sc = calcScan(vmem);
+    const b = sc.boundaries.integrator;
+    const col = sc.columns.reduce((a, c) => Math.abs(c.x - b) < Math.abs(a.x - b) ? c : a);
+    return { vmem, ip3: b, freq: col.orbit.frequency, kind: col.orbit.kind };
+  });
+  for (const r of rows)
+    assert.equal(r.kind, "oscillation",
+      `vmem=${r.vmem} must latch on a RHYTHM, not on a plateau (got ${r.kind})`);
+  for (let i = 1; i < rows.length; i++) {
+    assert.ok(rows[i].ip3 < rows[i - 1].ip3,
+      `more depolarised -> latches at lower drive: ${rows[i - 1].ip3} -> ${rows[i].ip3}`);
+    assert.ok(rows[i].freq < rows[i - 1].freq,
+      `...and at a lower frequency: ${rows[i - 1].freq} -> ${rows[i].freq}`);
+  }
+  assert.ok(rows[0].freq / rows[rows.length - 1].freq > 1.8,
+    `the demanded frequency roughly halves: ${rows[0].freq.toFixed(4)} -> ${rows[rows.length - 1].freq.toFixed(4)}`);
+});
+
+// drop the one edge that carries the bias and the second knob stops existing
+test("calcium-decode: without the bias edge, resting potential stops mattering", () => {
+  const a = calcScan(0, { pathway: "no_vmem_bias", orbit: null });
+  const b = calcScan(9, { pathway: "no_vmem_bias", orbit: null });
+  assert.ok(a.boundaries.integrator != null, "the rhythm still decodes without the bias");
+  assert.equal(a.boundaries.integrator, b.boundaries.integrator,
+    "a depolarised and a hyperpolarised cell now decide identically");
+});
+
+// it is a latch, so the fate depends on history (the french-flag-bistable reading)
+test("calcium-decode: the latch remembers a rhythm that has gone", () => {
+  const up   = calcScan(3, { from: "lo" });
+  const down = calcScan(3, { from: "hi" });
+  assert.ok(up.boundaries.integrator > 2, `turns ON at ${up.boundaries.integrator}`);
+  assert.ok(down.columns.every(c => c.on.integrator),
+    "swept down from latched, it stays on across the whole range");
+  assert.equal(down.boundaries.integrator, null, "no OFF->ON edge on the down-sweep");
+});
+
+// THE BUG THE `average` OPTION FIXES, pinned so it cannot come back.
+test("fateScan: a snapshot of an oscillating readout aliases; a window does not", () => {
+  const model = calcAt(3);
+  // same model, same pinned input, four time units apart
+  const snap = t => { const e = new S.Engine(model); e.state.set("ip3", 3); e.advance(t); return e.state.get("follower"); };
+  assert.ok(Math.abs(snap(204) - snap(200)) > 1,
+    `the snapshot depends on where the clock stopped: ${snap(200).toFixed(2)} vs ${snap(204).toFixed(2)}`);
+  // snapshot scan: `follower` reads ON at a scattering of columns
+  const flips = sc => {
+    const on = sc.columns.map(c => c.on.follower);
+    let n = 0; for (let i = 1; i < on.length; i++) if (on[i] !== on[i - 1]) n++; return n;
+  };
+  const aliased = S.fateScan(model, "ip3", ["follower"], { samples: 61, settle: 400, average: 0 });
+  const windowed = S.fateScan(model, "ip3", ["follower"], { samples: 61, settle: 400, average: 200 });
+  assert.ok(flips(aliased) > 2, `snapshot scatters: ${flips(aliased)} transitions`);
+  assert.equal(flips(windowed), 0, "the averaged scan reports one honest answer: never ON");
+});
+
+test("fateScan: `average` is backwards-compatible on a model that settles", () => {
+  const { model } = ok(FLAG);
+  const snap = S.fateScan(model, "morphogen", ["switchA", "switchB"]);
+  const win  = S.fateScan(model, "morphogen", ["switchA", "switchB"], { average: 20 });
+  assert.ok(near(snap.boundaries.switchA, win.boundaries.switchA, 1.0),
+    "a settled readout reads the same either way (A)");
+  assert.ok(near(snap.boundaries.switchB, win.boundaries.switchB, 1.0),
+    "a settled readout reads the same either way (B)");
+  assert.equal(snap.average, 0, "snapshot is still the default");
+});
+
+test("fateScan: the orbit axis reports the frequency behind each knob setting", () => {
+  const sc = calcScan(3);
+  assert.equal(sc.orbit, "calcium");
+  const band = sc.columns.filter(c => c.orbit.kind === "oscillation");
+  assert.ok(band.length > sc.columns.length * 0.5,
+    `most of the sweep oscillates: ${band.length}/${sc.columns.length}`);
+  // frequency rises with the knob across the oscillating band
+  for (let i = 1; i < band.length; i++)
+    assert.ok(band[i].orbit.frequency >= band[i - 1].orbit.frequency - 1e-9,
+      `frequency rises with ip3: ${band[i - 1].orbit.frequency} -> ${band[i].orbit.frequency}`);
+  // and the quiet end is correctly reported as not a rhythm at all
+  assert.equal(sc.columns[0].orbit.kind, "rest");
+});
+
+/* =====================================================================
+ * bbb-import — a door that closes before the wall breaks
+ *
+ * This model forced no rate law: it is `iron.strombild`'s hepcidin/ferroportin
+ * gate with the organs changed. What it forced was two READINGS, and the tests
+ * below pin both gaps as gaps — the same way the fateScan aliasing bug was
+ * pinned before `average` existed. When either reading lands, the two
+ * `PINS THE GAP` tests should fail and be rewritten; that is their job.
+ * ===================================================================== */
+const BBB = fs.readFileSync(path.join(DIR, "bbb-import.strombild"), "utf8");
+
+// settle with the two knobs pinned. `held` is the pathway where `disease` has
+// no inflow, which is what makes it sweepable at all.
+const BBB_MODEL = ok(BBB).model;
+function bbb(disease, liver = 5, { t = 300, pathway = "held" } = {}) {
+  const eng = new S.Engine(BBB_MODEL);
+  eng.setPathway(pathway);
+  eng.state.set("disease", disease);
+  eng.state.set("liver", liver);
+  eng.advance(t);
+  const g = n => eng.state.get(n);
+  return { transporter: g("transporter"), apoa1_blood: g("apoa1_blood"),
+           apoa1_brain: g("apoa1_brain"), cholesterol: g("cholesterol"),
+           synapses: g("synapses"), leakage: g("leakage") };
+}
+
+test("bbb: three pathways, and the full one is first so the dropdown is honest", () => {
+  const { model } = ok(BBB);
+  assert.equal(model.nodes.size, 8);
+  assert.equal(model.edges.length, 15);
+  assert.deepEqual([...model.pathways.keys()], ["ageing", "held", "leak_only"]);
+  // no two edges share source and destination: the parallel-edge id collision
+  // (see strombild.md's deferred list) would silently drop one.
+  const ids = model.edges.map(e => e.id);
+  assert.equal(new Set(ids).size, ids.length, "edge ids are unique");
+});
+
+test("bbb: the gate collapses, and the plasma pool RISES while the brain starves", () => {
+  const well = bbb(0), sick = bbb(8);
+  assert.ok(near(well.transporter, 10.0, 0.05), `transporter rests at 10: ${well.transporter}`);
+  assert.ok(sick.transporter < 1.5, `and is stripped by disease: ${sick.transporter}`);
+  assert.ok(sick.apoa1_brain < well.apoa1_brain / 4,
+    `brain APOA1 collapses: ${well.apoa1_brain} -> ${sick.apoa1_brain}`);
+  // the counter-intuitive one: import is a SINK for the plasma pool, so closing
+  // the door backs it up. A plasma marker rising while the brain starves.
+  assert.ok(sick.apoa1_blood > well.apoa1_blood,
+    `plasma APOA1 rises as the door shuts: ${well.apoa1_blood} -> ${sick.apoa1_blood}`);
+});
+
+test("bbb: every stock is monotone in the driver — nothing here is bistable", () => {
+  const xs = [0, 1, 2, 3, 4, 5, 6, 8, 10].map(d => bbb(d));
+  for (let i = 1; i < xs.length; i++) {
+    assert.ok(xs[i].transporter <= xs[i - 1].transporter + 1e-9, "transporter falls");
+    assert.ok(xs[i].apoa1_brain <= xs[i - 1].apoa1_brain + 1e-9, "brain APOA1 falls");
+    assert.ok(xs[i].synapses    <= xs[i - 1].synapses + 1e-9,    "synapses fall");
+    assert.ok(xs[i].leakage     >= xs[i - 1].leakage - 1e-9,     "leakage rises");
+  }
+});
+
+test("bbb: THE ORDER — synapses cross their line well before the wall opens", () => {
+  // bisect each crossing in the driver, by hand, because see the next two tests
+  const cross = (read, line, rising) => {
+    let lo = 0, hi = 10;
+    for (let i = 0; i < 14; i++) {
+      const mid = (lo + hi) / 2, v = bbb(mid)[read];
+      if (rising ? v < line : v > line) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+  const synFell = cross("synapses", 5, false);   // starts ON, goes OFF
+  const leakRose = cross("leakage", 1, true);    // starts OFF, goes ON
+  assert.ok(near(synFell, 2.7, 0.3), `synapses fall below 5 near disease 2.7: ${synFell}`);
+  assert.ok(near(leakRose, 4.95, 0.3), `leakage passes 1 near disease 4.95: ${leakRose}`);
+  assert.ok(synFell < leakRose - 1.5,
+    `the import failure clearly precedes the leak: ${synFell} vs ${leakRose}`);
+});
+
+test("bbb: the liver dial rescues the synapses without touching brain or barrier", () => {
+  const d = 3;
+  const low = bbb(d, 2), base = bbb(d, 5), high = bbb(d, 10);
+  assert.ok(base.synapses < 5, `at disease 3 the synapses are below the line: ${base.synapses}`);
+  assert.ok(high.synapses > 5, `and doubling hepatic output puts them back: ${high.synapses}`);
+  assert.ok(low.synapses < base.synapses, "and halving it makes things worse");
+  // the rescue is upstream of the barrier: the gate itself is unchanged
+  assert.ok(near(low.transporter, high.transporter, 1e-6),
+    "the liver dial does not touch the transporter");
+  assert.ok(near(low.leakage, high.leakage, 1e-6),
+    "nor the barrier's leakiness");
+});
+
+test("bbb: deleting the import arm makes the disease a pure leak story", () => {
+  const eng = new S.Engine(BBB_MODEL);
+  eng.setPathway("leak_only");
+  eng.state.set("disease", 0); eng.state.set("liver", 5);
+  eng.advance(600);
+  // with no import there is no brain APOA1, no cholesterol and no synapses,
+  // even in a perfectly well animal: claim 1 is load-bearing by construction.
+  assert.ok(eng.state.get("apoa1_brain") < 1e-6, "nothing gets in");
+  assert.ok(eng.state.get("synapses") < 1e-6, "and nothing maintains the synapses");
+});
+
+test("bbb: PINS THE GAP — fateScan reports null for a readout that turns OFF", () => {
+  // 61 / 300 is the cheapest setting that still gives the same three answers;
+  // 101 / 600 costs 3.4x for a boundary 0.03 different. A pathway re-resolves
+  // its edge refs every substep, so a sweep over one is the expensive reading.
+  const sc = S.fateScan(BBB_MODEL, "disease", ["synapses", "leakage"],
+                        { samples: 61, settle: 300, pathway: "held" });
+  // leakage turns ON with the driver, so it gets a boundary and it is right
+  assert.ok(sc.boundaries.leakage !== null);
+  assert.ok(near(sc.boundaries.leakage, 4.92, 0.2), `leakage boundary: ${sc.boundaries.leakage}`);
+  // synapses START on and go OFF at ~2.7 — and the scan says NOTHING.
+  // `null` here is indistinguishable from "this readout never changed", and the
+  // readout it is silent about is the one the model is about.
+  assert.equal(sc.boundaries.synapses, null,
+    "boundary detection is one-directional: off->on only");
+  // the information IS in the columns; only the summary cannot see it.
+  assert.equal(sc.columns[0].on.synapses, true, "on at the healthy end");
+  assert.equal(sc.columns[sc.columns.length - 1].on.synapses, false, "off at the sick end");
+  const flips = sc.columns.filter((c, i) => i && c.on.synapses !== sc.columns[i - 1].on.synapses);
+  assert.equal(flips.length, 1, "exactly one crossing, and the summary drops it");
+});
+
+test("bbb: PINS THE GAP — no reading reports WHEN, so the window is hand-rolled", () => {
+  // `orbit` is the newest reading and it is honest about not applying here
+  const orb = S.orbit(BBB_MODEL, "synapses", { pathway: "ageing", warm: 100, run: 400 });
+  assert.equal(orb.kind, "drift", "a monotone decline is drift, correctly");
+  assert.equal(orb.period, null, "and has no period to report");
+
+  // so the paper's actual quantity has to be computed outside the language
+  const eng = new S.Engine(BBB_MODEL);
+  eng.setPathway("ageing");
+  eng.state.set("liver", 5);
+  const sub = 0.02;
+  let t = 0, tSyn = null, tLeak = null, pSyn = 0, pLeak = 0;
+  for (let i = 0; i < 20000; i++) {
+    eng.advance(sub, sub); t += sub;
+    const sy = eng.state.get("synapses"), lk = eng.state.get("leakage");
+    if (tSyn === null && pSyn >= 5 && sy < 5) tSyn = t;
+    if (tLeak === null && pLeak < 1 && lk >= 1) tLeak = t;
+    pSyn = sy; pLeak = lk;
+  }
+  assert.ok(near(tSyn, 152.0, 3), `synapses fall at t~152: ${tSyn}`);
+  assert.ok(near(tLeak, 247.3, 3), `leakage opens at t~247: ${tLeak}`);
+  assert.ok(tLeak - tSyn > 50, `and the gap is the therapeutic window: ${tLeak - tSyn}`);
+});
+
+/* ---------------- metastatic-cascade: the three findings, pinned ----------------
+   The file's argument is about SHAPE, not about its (unsourced) rate constants. These
+   tests pin the three claims its header makes, so a future edit to the numbers has to
+   either preserve them or rewrite the header. */
+
+const CASCADE = fs.readFileSync(path.join(DIR, "metastatic-cascade.strombild"), "utf8");
+const runCascade = (src, until = 400, pathway = null) => {
+  const r = S.parseModel(src);
+  assert.deepEqual(r.errors, [], JSON.stringify(r.errors));
+  const e = new S.Engine(r.model);
+  if (pathway) e.setPathway(pathway);
+  const out = { surgery: null, overt1: null, overt50: null, peakDormant: 0 };
+  for (let t = 1; t <= until; t++) {
+    e.advance(1);
+    out.peakDormant = Math.max(out.peakDormant, e.state.get("dormant"));
+    if (out.surgery === null && (e.eventFires.get("surgery") || 0) > 0) out.surgery = t;
+    if (out.overt1 === null && e.state.get("overt") >= 1) out.overt1 = t;
+    if (out.overt50 === null && e.state.get("overt") >= 50) out.overt50 = t;
+  }
+  out.end = e.state;
+  return out;
+};
+
+test("cascade: surgery empties every stock upstream of dormancy and the metastasis arrives anyway", () => {
+  const o = runCascade(CASCADE);
+  assert.equal(o.surgery, 42, "surgery fires when the primary becomes detectable");
+  // the operation is a local cure and it is permanent: growth reads the stock it zeroed
+  assert.equal(o.end.get("primary"), 0);
+  assert.ok(o.end.get("circulating") < 1e-6, "circulating drains — short residence, source gone");
+  assert.ok(o.end.get("lodged") < 1e-6, "lodged drains for the same reason");
+  // and the one stock that does not drain is the one that kills the patient
+  assert.ok(o.end.get("dormant") > 1e-3, `dormant persists: ${o.end.get("dormant")}`);
+  assert.equal(o.overt1, 123);
+  assert.equal(o.overt50, 172, "lethal burden long after a curative operation");
+});
+
+test("cascade: a 90% block ANYWHERE buys the same delay, set by the metastasis's growth rate", () => {
+  const base = runCascade(CASCADE).overt50;
+  const blocks = {
+    shedding: CASCADE.replace("of = primary,     k = 0.01", "of = primary,     k = 0.001"),
+    lodging: CASCADE.replace("of = circulating, k = 0.10", "of = circulating, k = 0.010"),
+    settling: CASCADE.replace("of = lodged,      k = 0.10", "of = lodged,      k = 0.010"),
+    wakeup: CASCADE.replace("k = 0.002)  # the wake-up", "k = 0.0002)  # the wake-up"),
+  };
+  const expected = Math.log(10) / 0.08;   // ~28.8 — ten-fold fewer seeds / the growth rate
+  for (const [name, src] of Object.entries(blocks)) {
+    const delay = runCascade(src, 600).overt50 - base;
+    assert.ok(Math.abs(delay - expected) < 2,
+      `${name}: delay ${delay} should be ln(10)/0.08 = ${expected.toFixed(1)}`);
+  }
+});
+
+test("cascade: the blocks are not interchangeable — one reduces the cells, the other postpones them", () => {
+  const base = runCascade(CASCADE).peakDormant;
+  const upstream = runCascade(CASCADE.replace("of = primary,     k = 0.01",
+                                              "of = primary,     k = 0.001"), 600).peakDormant;
+  const wakeup = runCascade(CASCADE.replace("k = 0.002)  # the wake-up",
+                                            "k = 0.0002)  # the wake-up"), 600).peakDormant;
+  assert.ok(upstream < base / 5, `an upstream block cuts the reservoir: ${upstream} vs ${base}`);
+  assert.ok(wakeup >= base, `blocking the wake-up leaves it intact: ${wakeup} vs ${base}`);
+});
+
+test("cascade: a perfect dormancy-maintaining drug cures the patient and leaves every cell", () => {
+  const held = runCascade(CASCADE, 400, "dormancy_held");
+  const natural = runCascade(CASCADE, 400, "natural_history");
+  assert.equal(held.end.get("overt"), 0, "no metastasis, ever");
+  assert.equal(natural.end.get("overt"), 100, "against a lethal natural history");
+  assert.ok(held.end.get("dormant") > natural.end.get("dormant") * 1.5,
+    "and MORE cells are left, because nothing drains out of the reservoir into disease");
+});

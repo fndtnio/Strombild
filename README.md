@@ -84,6 +84,16 @@ without you running the clock by hand:
 - `fateScan(model, input, [readouts], {from})` — sweep one input across its range
   and report which stable state each readout latches into. `from: "lo" | "hi"`
   traces the two branches of a bistable switch's **hysteresis**.
+- `orbit(model, node)` — for a model that never settles: period, frequency,
+  amplitude, and whether the trajectory is at `rest`, in an `oscillation`, or
+  still in `drift`. The three analyses above all ask *where does this come to
+  rest*; a limit cycle has no answer, and this is how you read one instead.
+
+All four answer *where does this end up*. **None of them answers *when*** — see
+`bbb-import`, whose claim is that one failure precedes another, and whose timing
+has to be computed in a loop outside the language. And `fateScan`'s boundary
+detection is **one-directional**: it reports where a readout latches ON, and
+returns `null` for one that starts on and goes off.
 
 A `threshold = auto` visual draws the *computed* knife-edge, so the picture can
 never drift from the math.
@@ -124,6 +134,25 @@ node --test
 - `examples/gene-express.strombild` — a self-activating gene: the *same* bistable
   switch, wearing biology's clothes.
 - `examples/french-flag.strombild` — one gradient + two thresholds → three fates.
+- `examples/calcium-decode.strombild` — the cell-cycle ring feeding the french-flag
+  latch: an oscillation read against a threshold. Two readouts watch the same
+  calcium and differ only in their leak rate, so one can see **frequency** and the
+  other only spike size — and the resting membrane potential halves the frequency a
+  cell demands before it commits. The first model whose input to a threshold is a
+  rate rather than a level.
+- `examples/bbb-import.strombild` — the blood–brain barrier as a selective
+  **importer** rather than a wall with holes, after a 2026 mouse paper in which
+  the barrier stops importing a protective protein *before* it starts to leak.
+  It cost the language **no new rate law** — it is `iron`'s hepcidin/ferroportin
+  gate with the organs changed — and it is the first model whose content is the
+  **order** of two events rather than where anything comes to rest. Both gaps it
+  found are readings, and both are pinned by failing-on-purpose tests.
+- `examples/mtor-gate.strombild` — the cell asks **two** questions before it builds
+  anything, and the answer is an AND the language cannot declare in one line. Built
+  as two gates in series; translation and autophagy are two edges running in
+  **opposite directions between the same pair of stocks**, governed by the same node
+  through `product` and `repress`. Starve either input and net protein flux is
+  negative at every setting of the other.
 - `examples/mitochondria.strombild` — producer → buffer → consumer, with the proton
   flux drawn as a spinning rotor (RPM ∝ flow).
 - `examples/blood-pressure.strombild` — the baroreflex as stocks and flows: the
@@ -133,6 +162,14 @@ node --test
   loop (kidney → EPO → marrow → red cells → kidney), and polycythemia vera as the same
   model with one edge's dependency on EPO deleted: high red cells, low EPO, a
   phlebotomy sawtooth. The molecular end of the same story is in `../Schaltwerk`.
+- `examples/hes7-clock.strombild` — **the clock whose pendulum is a length of
+  non-coding DNA.** Hes7 represses its own transcription; written as instant
+  feedback it is a thermostat, and with the ~19 minutes its introns take to
+  transcribe it is the segmentation clock that cuts the body into vertebrae. The
+  two pathways are the two mice from the 2011 experiment: with the delay line,
+  `orbit` reports an oscillation at 117.8 minutes; with it bypassed, rest. Sweep
+  `transit` and the period moves about 1.2 minutes per kilobase of intron — with
+  a floor below which there is no rhythm at all.
 - `examples/red-cell-cohort.strombild` — the same loop with red cells cleared by
   **age** instead of by chance (`transit(120)` + `expire()`). An anemia corrected
   today comes back as an echo in four months, because the cohort that fixed it dies

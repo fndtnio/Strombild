@@ -272,6 +272,8 @@
           <option value="cdkdiv">cell cycle · divide</option>
           <option value="frenchflag">french flag</option>
           <option value="frenchflagbi">french flag · bistable</option>
+          <option value="calciumdecode">calcium &middot; decode (rhythm &rarr; threshold)</option>
+          <option value="bbbimport">bbb &middot; import (a door, then the wall)</option>
           <option value="mito">mitochondria · rotor</option>
           <option value="mitofuel">mitochondria · fuel</option>
           <option value="mitodemand">mitochondria · demand</option>
@@ -622,6 +624,144 @@ switchA -> sink  : proportional(of = switchA, k = 1)                # decay
 switchB -> sink  : proportional(of = switchB, k = 1)
 
 pathway flag : auto->switchA, drive->switchA, auto->switchB, drive->switchB, switchA->sink, switchB->sink
+`,
+  bbbimport:
+`# bbb-import - a door that closes before the wall breaks
+# the blood-brain barrier as a selective IMPORTER, not a wall with holes.
+#   SOURCED: Zhou et al., Cell 2026, 10.1016/j.cell.2026.10.039 (mouse)
+#   of 861 plasma proteins tracked, 92 cross; most are made in distant organs.
+#   APOA1 gets in, prompts astrocyte cholesterol release, maintains synapses.
+#   in an Alzheimer's model the barrier STOPS IMPORTING BEFORE IT LEAKS.
+# no new rate law: this is iron.strombild's hepcidin/ferroportin gate with the
+# organs changed - a transporter whose abundance is a stock, multiplying a flux.
+# ONE knob, TWO consequences, and the SEPARATION is the content:
+#   disease strips the transporter   -> product(), linear from zero, EARLY
+#   disease opens the barrier        -> hill(k=6,n=8), nothing below ~5, LATE
+# measured on `held`, liver 5:  synapses cross 5 at disease ~2.7
+#                               leakage crosses 1 at disease ~4.95
+# and the liver is the dial: at disease 3, liver 5 -> synapses 4.86 (below the
+# line); liver 10 -> 7.89 (above it). the mouse experiment, as one knob.
+# nothing here oscillates and nothing is bistable - every stock is monotone in
+# the knob, and the whole content is the ORDER of two monotone events.
+# try it: run `ageing` and watch them go in order - transporter, synapses, leak.
+node disease     : range(0, 10), init(0)                              # KNOB (held) / rising (ageing): the upstream insult
+node liver       : range(0, 10), init(5)                              # KNOB: hepatic APOA1 output (held)
+node transporter : range(0, 12), init(10) @ bucket(fill = dots)       # the barrier's importer — SR-B1/ABCA1
+node apoa1_blood : range(0, 24), init(0)  @ bucket(fill = dots)       # plasma APOA1
+node apoa1_brain : range(0, 6),  init(0)  @ bucket(fill = dots)       # APOA1 that got in
+node cholesterol : range(0, 6),  init(0)                              # astrocyte-released, ABCA1-dependent
+node synapses    : range(0, 10), init(0)  @ bucket(threshold = 5)     # the readout that matters
+node leakage     : range(0, 6),  init(0)  @ bucket(threshold = 1)     # non-selective opening — the LATE event
+
+external hepatocytes   # where plasma APOA1 is made (the liver node is the dial on this)
+external catabolism    # plasma clearance of APOA1
+external csf           # bulk flow out of the brain
+external assembly      # where barrier transporter is made
+external turnover      # baseline transporter turnover
+external suppressed    # transporter lost to the disease
+external astrocytes    # the cholesterol source (reads APOA1, does not consume it)
+external used          # cholesterol consumed by membrane maintenance
+external repair        # synapse maintenance source
+external pruned        # baseline synapse turnover
+external damaged       # synapses lost to what the open barrier lets in
+external barrier       # the tight junction, as a source of leakiness
+external sealed        # leakiness repaired
+external age           # the driver's inflow — ACTIVE ONLY IN `pathway ageing`
+
+# --- the driver -----------------------------------------------------------
+# held at its init value unless this edge is active, because fateScan pins its
+# swept input by SETTING the state and an inflow would walk it off the pin.
+age         -> disease     : constant(c = 0.02)                          # ~500 time units to cross the range
+
+# --- plasma pool ----------------------------------------------------------
+hepatocytes -> apoa1_blood : proportional(of = liver, k = 1.0)           # the organ far from the disease
+apoa1_blood -> catabolism  : proportional(of = apoa1_blood, k = 0.5)
+
+# --- the gated import: the iron gate, in a different pair of organs -------
+assembly    -> transporter : constant(c = 1.0)                           # made continuously
+transporter -> turnover    : proportional(of = transporter, k = 0.1)     # rests at 10 when well
+transporter -> suppressed  : product(of = transporter, by = disease, k = 0.09)   # EARLY, no threshold
+apoa1_blood -> apoa1_brain : product(of = apoa1_blood, by = transporter, k = 0.02)  # <<< the door
+apoa1_brain -> csf         : proportional(of = apoa1_brain, k = 0.5)
+
+# --- APOA1 -> astrocyte cholesterol -> synapse maintenance ---------------
+astrocytes  -> cholesterol : hill(of = apoa1_brain, max = 3.0, k = 1.0, n = 2)   # read-only: APOA1 prompts, is not consumed
+cholesterol -> used        : proportional(of = cholesterol, k = 0.5)
+repair      -> synapses    : proportional(of = cholesterol, k = 1.0)
+synapses    -> pruned      : proportional(of = synapses, k = 0.6)
+
+# --- and the wall, opening late ------------------------------------------
+barrier     -> leakage     : hill(of = disease, max = 3.0, k = 6.0, n = 8)       # nothing below ~5
+leakage     -> sealed      : proportional(of = leakage, k = 0.5)
+synapses    -> damaged     : product(of = synapses, by = leakage, k = 0.1)       # the lumped consequence
+
+# the whole model, with the driver rising in time — the trajectory the paper
+# describes, and the one no reading can report the timing of.
+pathway ageing : age->disease, hepatocytes->apoa1_blood, apoa1_blood->catabolism, assembly->transporter, transporter->turnover, transporter->suppressed, apoa1_blood->apoa1_brain, apoa1_brain->csf, astrocytes->cholesterol, cholesterol->used, repair->synapses, synapses->pruned, barrier->leakage, leakage->sealed, synapses->damaged
+
+# the same model with `disease` held, so it can be swept as a dial. This is the
+# pathway every analysis below uses.
+pathway held : hepatocytes->apoa1_blood, apoa1_blood->catabolism, assembly->transporter, transporter->turnover, transporter->suppressed, apoa1_blood->apoa1_brain, apoa1_brain->csf, astrocytes->cholesterol, cholesterol->used, repair->synapses, synapses->pruned, barrier->leakage, leakage->sealed, synapses->damaged
+
+# the import arm deleted — the barrier imports nothing and the only thing the
+# disease does is open the wall. The "what if claim 1 were false" pathway.
+pathway leak_only : hepatocytes->apoa1_blood, apoa1_blood->catabolism, assembly->transporter, transporter->turnover, transporter->suppressed, apoa1_brain->csf, astrocytes->cholesterol, cholesterol->used, repair->synapses, synapses->pruned, barrier->leakage, leakage->sealed, synapses->damaged
+`,
+  calciumdecode:
+`# calcium-decode - a rhythm read against a threshold
+# the cell-cycle RING feeding the french-flag LATCH. the oscillation IS the
+# threshold's input, which is the first time a rate rather than a level drives one.
+#   the ring: calcium opens ER channels (fast, +) and inactivates them (slow, the cut)
+#   the knob 'ip3' sets the RATE: period 23.4 -> 6.4 across the band (three regimes:
+#     quiet rest, a raised plateau with NO rhythm in it, then the oscillation)
+#   two readouts, same detector hill, differing ONLY in leak rate:
+#     'follower'   fast leak  -> reports SPIKE SIZE; peaks clear its line, its mean never does
+#     'integrator' slow leak + self-activation -> BISTABLE; reports RATE, latches and holds
+#   'vmem' is resting potential: depolarised cells latch at a LOWER frequency
+#     vmem 0/3/6/9 -> latches at freq 0.104 / 0.080 / 0.067 / 0.055
+# in the console: Strombild.orbit(model, "calcium") for period + amplitude, and
+# fateScan(..., { average: 150, orbit: "calcium" }) to sweep it honestly.
+# full notes, and the three stated holes, in calcium-decode.strombild.
+node calcium    : range(0, 10), init(0)  @ bucket(fill = dots)
+node open       : range(0, 10), init(0)  @ bucket(fill = dots)
+node shut       : range(0, 10), init(0)  @ bucket(fill = dots)
+node ip3        : range(0, 6),  init(3)                               # KNOB: drive, sets the RATE
+node vmem       : range(0, 10), init(3)                               # KNOB: resting depolarisation
+node integrator : range(0, 12), init(0)  @ bucket(threshold = auto)   # slow -> reads RATE
+node follower   : range(0, 10), init(0)  @ bucket(threshold = 5)      # fast -> reads SIZE
+
+external store
+external leak
+external pump
+external closed
+external inactivated
+external reset_
+external auto
+external spikes
+external rest
+external sink
+
+leak    -> calcium     : proportional(of = ip3, k = 0.16)             # basal leak - refills between spikes
+store   -> calcium     : product(of = open, by = ip3, k = 0.45)       # CICR: release = open x drive
+calcium -> pump        : proportional(of = calcium, k = 1.0)          # SERCA clears it
+closed  -> open        : hill(of = calcium, max = 5, k = 0.7, n = 4)  # Ca opens channels (fast, +)
+open    -> closed      : proportional(of = open, k = 0.5)             # basal closing
+open    -> inactivated : proportional(of = shut, k = 0.8)             # the brake shuts them
+reset_  -> shut        : hill(of = calcium, max = 5, k = 3, n = 4)    # Ca inactivates them (slow, +)
+shut    -> reset_      : proportional(of = shut, k = 0.3)             # decays - sets the period
+
+spikes  -> integrator  : hill(of = calcium, max = 0.55, k = 3, n = 6)   # spike detector (peaks only)
+auto    -> integrator  : hill(of = integrator, max = 1.1, k = 4, n = 4) # positive feedback -> latch
+rest    -> integrator  : proportional(of = vmem, k = 0.008)             # resting potential biases it
+integrator -> sink     : proportional(of = integrator, k = 0.12)        # SLOW leak: spikes accumulate
+
+spikes  -> follower    : hill(of = calcium, max = 10, k = 3, n = 6)     # the same detector...
+follower -> sink       : proportional(of = follower, k = 1.5)           # ...but a FAST leak: no memory
+
+# the whole model; and the same minus the one edge that carries the resting-potential
+# bias, so a depolarised cell and a hyperpolarised one decide identically.
+pathway decode : leak->calcium, store->calcium, calcium->pump, closed->open, open->closed, open->inactivated, reset_->shut, shut->reset_, spikes->integrator, auto->integrator, rest->integrator, integrator->sink, spikes->follower, follower->sink
+pathway no_vmem_bias : leak->calcium, store->calcium, calcium->pump, closed->open, open->closed, open->inactivated, reset_->shut, shut->reset_, spikes->integrator, auto->integrator, integrator->sink, spikes->follower, follower->sink
 `,
   mito:
 `# mitochondria — producer, queue, consumer (and the rotor visual)

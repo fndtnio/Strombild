@@ -1,0 +1,145 @@
+# metastatic-cascade — where the losses are, and why blocking any of them buys
+# the same thirty days
+#
+# NO NEW LANGUAGE. Five stocks, nine flows, one event, two pathways — every
+# feature already existed. The file is here because the answer surprised the
+# person who built it, twice.
+#
+# THE SHAPE. A cell has to finish a chain before a distant tumour exists: leave
+# the primary, survive the bloodstream, stop somewhere, settle, and eventually
+# start dividing again. Each link loses almost everything. That is a stocks-and-
+# flows statement and it had never been written in this directory.
+#
+#   primary -> circulating -> lodged -> dormant -> overt
+#      shed        3.00 killed   0.50 perished   0.002 lost
+#
+# ---------------------------------------------------------------------------
+# WHAT BUILDING IT TAUGHT, FIRST: CONSERVATION REFUSES THE FREE LUNCH
+#
+# The literature describes a tumour as "shedding" cells, and the word sounds
+# costless. In a conserved flow it is not: `primary -> circulating` SUBTRACTS
+# from the primary. The first draft used the shedding rate the prose implies
+# (k = 0.40 against a growth rate of 0.08) and **the tumour dissolved into the
+# bloodstream by t = 20** — it never reached a size anyone would detect. The only
+# way a primary grows at all is if shedding is a small fraction of it, which is
+# true and which no pathway diagram has to admit. Same lesson as Schaltwerk's
+# `methylation`: the law that exists for bookkeeping catches a sentence.
+#
+# ---------------------------------------------------------------------------
+# WHAT IT TAUGHT, SECOND: SURGERY EMPTIES EVERY STOCK EXCEPT THE ONE THAT KILLS
+#
+# `event surgery` removes the primary when it reaches a detectable size, which it
+# does at **t = 42**. Watch what that does:
+#
+#   * `primary` goes to 0 and STAYS there — its own growth flow reads it, so a
+#     zeroed primary cannot regrow. The operation is curative, locally.
+#   * `circulating` and `lodged` drain to nothing within a few steps. Their
+#     residence times are short and their source is gone.
+#   * `dormant` does not care. It sat at 0.022 when the knife went in and is
+#     still at 0.012 two hundred steps later. **Nothing upstream of it matters any
+#     more, because nothing upstream of it has any contents.**
+#   * `overt` crosses 1 at **t = 123** and 50 at **t = 172**.
+#
+# So the model's patient is cured at t = 42 and dies at t ~ 172, of cells that
+# were already in place before the operation. **The long remission is the lag of
+# an exponential, not an absence of disease** — which is what `nordstern
+# uveal-melanoma` describes as metastases appearing "more than a decade after a
+# 'cured' eye", and what `nordstern breast-cancer` means by "dormancy is not
+# understood".
+#
+# ---------------------------------------------------------------------------
+# WHAT IT TAUGHT, THIRD, AND THIS IS THE ONE WORTH THE FILE
+#
+# The reason to build this was to find the bottleneck and attack it. Block 90% of
+# one step at a time and read when `overt` reaches 50:
+#
+#   baseline                                    t = 172
+#   90% block of shedding (intravasation)       t = 200
+#   90% block of lodging                        t = 200
+#   90% block of settling into dormancy         t = 199
+#   90% block of the WAKE-UP                    t = 201
+#
+# **Every intervention buys the same twenty-eight steps, and none of them
+# prevents anything.** The delay is not a property of the step you blocked. It is
+# ln(10) / 0.08 = 28.8 — ten-fold fewer seeds, divided by the growth rate of the
+# thing at the end of the chain. **In a linear cascade feeding an exponential,
+# where you intervene does not matter; the doubling time of the metastasis sets
+# the prize, and your drug only sets the factor.**
+#
+# That is a real result and it contradicts the premise. "Find the rate-limiting
+# step" is a reflex from reaction chemistry, where the slow step controls the
+# throughput. A chain of first-order losses has no rate-limiting step: the
+# product of the fractions is the throughput, and all factors enter the same way.
+#
+# BUT THE INTERVENTIONS ARE NOT INTERCHANGEABLE, AND THE DIFFERENCE IS IN WHAT
+# THEY LEAVE BEHIND. Peak `dormant`:
+#
+#   baseline                                    0.0220
+#   90% block anywhere UPSTREAM of dormancy     0.0020 - 0.0026   (a tenth)
+#   90% block of the WAKE-UP                    0.0225   (unchanged)
+#
+# **One kind of drug reduces the cells. The other postpones them.** Both buy
+# twenty-eight steps, and only one leaves a patient who can stop taking it.
+# `pathway dormancy_held` is that drug made perfect — drop `dormant->overt`
+# entirely and `overt` never leaves 0, for ever, while `dormant` ends up **twice
+# as full as the natural history** (0.0112 against 0.0054) because nothing is
+# draining out of it into disease. A cure in which every cell is still there.
+#
+# ---------------------------------------------------------------------------
+# WHAT IS NOT HERE, AND IS NOT GUESSED
+#
+#   * **Every rate constant.** Not one is sourced. The attempt to find a
+#     defensible figure for the fraction of disseminated cells that ever form a
+#     metastasis failed, and the `intravasation` glossary card records that
+#     failure. **This file is an argument about SHAPE, and the three findings
+#     above are each properties of the shape rather than of the numbers** — the
+#     dissolving primary, the emptied upstream stocks, and ln(10)/growth. Change
+#     every k and all three survive. Do not read a time off it.
+#   * **Which organ.** Metastasis is not random — breast to bone, colorectal to
+#     liver, uveal melanoma to liver — and there is one `dormant` stock here.
+#     Organ preference needs somewhere to prefer, which is the space-shaped hole
+#     `chemokine` and `angiogenesis` both sit in.
+#   * **The immune system.** `cleared` and `perished` are externals that absorb
+#     all of the killing — natural killer cells, shear, anoikis, failure to
+#     colonise — as single constants. Nothing here can tell them apart, and the
+#     one hook that acts on the bloodstream rather than on the cell is therefore
+#     invisible.
+#   * **Why a cell wakes.** `dormant -> overt` is a constant fraction per step,
+#     which is an assumption and the most important one in the file. A real
+#     wake-up may be triggered rather than spontaneous — by a wound, by ageing,
+#     by the niche — and that is the difference between a hazard you can remove
+#     and a clock you can only watch.
+#   * **Treatment of `overt`.** There is no chemotherapy edge. Adjuvant therapy's
+#     actual target is `dormant`, and its actual problem is that dormant cells
+#     are not dividing; neither fact is representable with a flow.
+
+node primary     : range(0, 100), init(1)  @ bucket(fill = dots)   # the tumour you can find
+node circulating : range(0, 10),  init(0)  @ bucket(fill = dots)   # cells in the blood — hours
+node lodged      : range(0, 10),  init(0)  @ bucket(fill = dots)   # stopped at a distant capillary
+node dormant     : range(0, 10),  init(0)  @ bucket(fill = dots)   # arrived, alive, not dividing — years
+node overt       : range(0, 100), init(0)  @ bucket(fill = dots)   # a metastasis that will kill you
+
+external growth       # the primary's own proliferation
+external cleared      # killed in the bloodstream: shear, anoikis, natural killer cells
+external perished     # arrived and failed to colonise
+external lost         # dormant cells that die without ever waking
+external expansion    # the metastasis growing, once it has started
+
+growth      -> primary     : proportional(of = primary,     k = 0.10)   # net growth beats shedding
+primary     -> circulating : proportional(of = primary,     k = 0.01)   # intravasation — a small fraction
+circulating -> cleared     : proportional(of = circulating, k = 3.00)   # most die within hours
+circulating -> lodged      : proportional(of = circulating, k = 0.10)
+lodged      -> perished    : proportional(of = lodged,      k = 0.50)   # most fail at the new site
+lodged      -> dormant     : proportional(of = lodged,      k = 0.10)
+dormant     -> lost        : proportional(of = dormant,     k = 0.002)
+dormant     -> overt       : proportional(of = dormant,     k = 0.002)  # the wake-up. THE assumption
+expansion   -> overt       : proportional(of = overt,       k = 0.08)   # and now it is exponential
+
+# the operation. An event snaps; it does not halt. The primary's own growth flow
+# reads `primary`, so zeroing it is permanent — this is a local cure.
+event surgery : primary >= 40 : primary = 0
+
+pathway natural_history : growth->primary, primary->circulating, circulating->cleared, circulating->lodged, lodged->perished, lodged->dormant, dormant->lost, dormant->overt, expansion->overt
+# a perfect dormancy-maintaining drug: the wake-up edge is gone. `overt` never
+# leaves zero and `dormant` ends twice as full as the natural history.
+pathway dormancy_held   : growth->primary, primary->circulating, circulating->cleared, circulating->lodged, lodged->perished, lodged->dormant, dormant->lost

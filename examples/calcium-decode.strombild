@@ -1,0 +1,204 @@
+# calcium-decode — a rhythm read against a threshold
+#
+# the punchline: this file is the CELL-CYCLE RING and the FRENCH-FLAG LATCH wired
+# into each other, and until now the language had both and nothing joined them.
+# cell-cycle.strombild made an oscillation. french-flag-bistable.strombild made a
+# threshold that snaps and remembers. here the oscillation IS the threshold's
+# input — and every reading the language had was a settle-and-read, which on a
+# signal that never settles reports where the clock happened to stop.
+#
+# THE BIOLOGY, and the reason it is worth a file. Nearly every cell type and
+# tissue propagates spontaneous calcium oscillations, and disrupting them disrupts
+# development (George & Bates, *Mechanisms Underlying Influence of Bioelectricity
+# in Development*, Front Cell Dev Biol 2022, PMC8883286). That review's sharpest
+# open question is a DECODING question, and it asks it in one sentence:
+#
+#     "When cytosolic calcium rises how does the cell know whether to divide, die,
+#      send a molecular signal, or migrate?"
+#
+# One messenger, four outcomes. The review's proposed answer is that the
+# information is not in the LEVEL but in the RHYTHM — frequency and amplitude —
+# and that a cell's resting membrane potential sets how easily a threshold is
+# crossed, because "a specific cell that is already in a relatively depolarised
+# region within a tissue would need less calcium influx to reach a specific
+# calcium threshold than a cell in a relatively hyperpolarised region."
+#
+# That is a stocks-and-flows claim, so it can be built and checked.
+#
+# ---------------------------------------------------------------------------
+# PART 1 — THE OSCILLATOR (cell-cycle's ring, in calcium's clothes)
+#
+# three nodes, one ring, two pushes and one cut — the same shape that makes the
+# cyclin/MPF/APC clock tick:
+#
+#     calcium --(+ opens)--> open --(+ releases)--> calcium      ← positive arm
+#     calcium --(+ inactivates)--> shut --(closes)--> open       ← the delayed cut
+#
+# calcium opens ER channels (calcium-induced calcium release, the autocatalytic
+# arm), and calcium ALSO inactivates them, more slowly. Fast activation plus slow
+# inactivation around a loop with delay does not rest: it spikes, quenches itself,
+# and refills. That biphasic regulation of the IP3 receptor by calcium is real,
+# and it is why `shut` is a separate stock rather than a parameter.
+#
+# THE KNOB IS `ip3`, and it buys THREE REGIMES, not two — which is the first
+# thing `orbit`'s classification is good for, because two of them are both "a
+# stock sitting still" and only a measurement tells them apart:
+#
+#     ip3 ≤ 1.0     rest        calcium 0.18        nothing happens
+#     ip3 1.25–1.5  rest        calcium 2.30        a RAISED PLATEAU, no rhythm
+#     ip3 ≥ 1.75    oscillation period 23.4 → 6.4   the rhythm, speeding up
+#
+# The middle band is not a bug: calcium settles too low to reach the inactivation
+# range, so the brake never engages and there is nothing to oscillate. The cell
+# has a raised calcium level and no signal in it. (It appears at LOW drive here,
+# whereas a real tonic plateau appears at HIGH agonist — a stated artifact.)
+#
+# Inside the oscillating band the knob sets the RATE, not the size:
+#
+#     ip3     1.75    2      2.5     3      4      5      6
+#     period  23.35  20.25  16.12  13.34   9.64   7.25   6.39
+#     freq    0.043  0.049  0.062  0.075  0.104  0.138  0.156
+#     amp      4.04   4.35   4.87   5.19   5.13   4.22   3.70
+#
+# ---------------------------------------------------------------------------
+# PART 2 — THE DECODERS (french-flag-bistable's latch, fed a rhythm)
+#
+# TWO readouts watch the same calcium, through the same steep hill (n = 6, so only
+# spikes register), and differ in one thing each:
+#
+#   `follower`   drains fast (k = 1.5, time constant ~0.7 — far shorter than the
+#                shortest period). It rises with each spike and falls back between
+#                them. It reports SPIKE SIZE and is structurally blind to rate:
+#                its average tops out at 2.46 and never reaches its line at any
+#                drive, while its PEAKS cross that line on every single spike.
+#                That gap between peak and average is the whole reason `fateScan`
+#                needed a window (below).
+#
+#   `integrator` drains slowly (k = 0.12, time constant ~8 — comparable to the
+#                period, so spikes accumulate) AND reads ITSELF (`auto`, the
+#                café's positive feedback). That makes it BISTABLE: `equilibria`
+#                finds off at 0.20, a knife-edge at 3.44, on at 9.02. Below the
+#                edge it decays back to off; above it, self-activation wins and it
+#                LATCHES. It reports RATE — it turns on only when spikes arrive
+#                often enough, and then holds.
+#
+# Same messenger, same detector hill, two leak rates — and one of them can see
+# frequency while the other cannot. That is the review's hypothesis made concrete:
+# the information is in the rhythm, and what reads a rhythm is a memory long
+# enough to add spikes up.
+#
+# `vmem` is the resting potential, and it is the second knob — a HELD node
+# (nothing flows in or out, like french-flag's morphogen) read as a steady bias
+# into the integrator. A depolarised cell starts nearer its own knife-edge, so it
+# latches at a LOWER frequency. Measured, sweeping ip3 at four resting potentials:
+#
+#     vmem          0       3       6       9
+#     latches at    3.95    3.25    2.65    2.15     ← ip3
+#     i.e. period   9.64   12.45   14.89   18.36
+#     i.e. freq     0.104   0.080   0.067   0.055
+#
+# The frequency a cell demands before committing falls by half across that range.
+# Two cells, the same rhythm, different decisions — differing only in what they
+# were resting at. That is the claim, and it holds.
+#
+# And it LATCHES, so the fate depends on history: sweeping ip3 up turns the
+# integrator on at 3.25 and sweeping it back down leaves it on all the way to
+# zero (`fateScan(…, {from:"hi"})`). A cell that once saw a fast rhythm does not
+# forget it when the rhythm slows.
+#
+# Drop the bias edge (`pathway no_vmem_bias`) and resting potential stops
+# mattering entirely — the "what if this pathway weren't here" question, answered
+# by a dropdown instead of a second file.
+#
+# ---------------------------------------------------------------------------
+# WHAT IS NOT HERE, AND IS NOT GUESSED
+#
+# The review asks how the cell chooses among FOUR fates. This model has two
+# decoders and names neither of them a fate, because which decoder (if any) gates
+# division and which gates death is exactly what nobody knows — the review's own
+# words are that it is "not well understood whether these effects are due to
+# direct regulation of these pathways or due to downstream effects on cell cycle,
+# cell death, or cell migration." Calling `integrator` "divide" would invent the
+# answer. This model shows that a rhythm CAN be decoded into a latched decision,
+# and that resting potential CAN move the boundary. It does not claim what is
+# latched.
+#
+# Three further holes, stated so they are not mistaken for results:
+#   • the ER lumen is unmodelled — `store` and `leak` are two boundary sources
+#     for two fluxes out of the same pool, so the store never depletes. Store
+#     depletion is a competing published mechanism for the same oscillation and
+#     this file cannot distinguish them.
+#   • amplitude is not constant: it rises then falls (4.0 → 5.2 → 3.7) across the
+#     band. Real frequency coding holds amplitude flatter than that, so some of
+#     what the integrator sees here is amplitude wearing frequency's clothes.
+#   • `vmem` is a single held number. The review's other half is Vmem *patterns
+#     across a tissue* — depolarised and hyperpolarised REGIONS — which is
+#     spatial, and Strombild is single-compartment. That half is not expressible
+#     here at all, and no parameter value fixes it.
+#
+# ---------------------------------------------------------------------------
+# WHAT IT COST THE LANGUAGE
+#
+# No new rate law. `hill`, `proportional`, `product` — all of it was already here,
+# which is the same payoff the cell cycle had. What it forced was READINGS:
+#
+#   • `orbit(model, node)` — period, frequency, amplitude, and a classification
+#     (rest / oscillation / drift). `equilibria` asks where a stock comes to rest
+#     and a limit cycle has no answer, so the quantity carrying the information in
+#     this model could not be reported at all. The classification is load-bearing
+#     twice over: it separates the two resting regimes in Part 1, and its
+#     amplitude floor is what stops a stock standing still at 2.24 from being
+#     handed a confident period built out of float noise.
+#   • `fateScan(…, { average: T, orbit: "calcium" })` — read each readout as its
+#     MEAN over a window rather than its value at one instant. A snapshot of
+#     `follower` swings 0.00 → 3.34 over four time units at ONE pinned input, and
+#     because the stopping phase marches with the sweep it read ON at six
+#     scattered columns out of sixty-one: aliasing dressed as a boundary.
+#     `orbit:` then puts the measured frequency on the column beside the knob
+#     setting, which is the real x-axis when the signal is a rhythm.
+#
+# try it: sweep ip3 and watch `integrator` snap on and stay on while `follower`
+# keeps pulsing and gets nowhere.
+
+node calcium    : range(0, 10), init(0)  @ bucket(fill = dots)        # cytosolic Ca2+ — the messenger
+node open       : range(0, 10), init(0)  @ bucket(fill = dots)        # ER channels conducting
+node shut       : range(0, 10), init(0)  @ bucket(fill = dots)        # Ca-inactivated channels — the delayed cut
+node ip3        : range(0, 6),  init(3)                               # KNOB: agonist drive, sets the RATE
+node vmem       : range(0, 10), init(3)                               # KNOB: resting depolarisation (held)
+node integrator : range(0, 12), init(0)  @ bucket(threshold = auto)   # slow + self-activating -> reads RATE
+node follower   : range(0, 10), init(0)  @ bucket(threshold = 5)      # fast + linear -> reads SIZE
+
+external store         # ER lumen, via CICR — a boundary pool, so it never depletes (a stated hole)
+external leak          # ER lumen, via the basal IP3R leak — the same unmodelled pool, a second flux
+external pump          # SERCA, clearing cytosolic calcium
+external closed        # resting channels
+external inactivated   # channels the brake has shut
+external reset_        # where inactivation decays to
+external auto          # self-activation source (the rate reads the integrator itself)
+external spikes        # the calcium read (read-only: detecting a spike does not consume it)
+external rest          # the resting-potential bias source
+external sink          # decay of both decoders
+
+# --- the ring: fast activation, slow inactivation -------------------------
+leak    -> calcium     : proportional(of = ip3, k = 0.16)             # basal leak — refills between spikes
+store   -> calcium     : product(of = open, by = ip3, k = 0.45)       # CICR: release = open channels x drive
+calcium -> pump        : proportional(of = calcium, k = 1.0)          # SERCA clears it
+closed  -> open        : hill(of = calcium, max = 5, k = 0.7, n = 4)  # Ca opens channels (fast, +)
+open    -> closed      : proportional(of = open, k = 0.5)             # basal closing
+open    -> inactivated : proportional(of = shut, k = 0.8)             # the brake shuts them
+reset_  -> shut        : hill(of = calcium, max = 5, k = 3, n = 4)    # Ca inactivates them (slow, +)
+shut    -> reset_      : proportional(of = shut, k = 0.3)             # inactivation decays — sets the period
+
+# --- the decoders: one rhythm, two memories ------------------------------
+spikes  -> integrator  : hill(of = calcium, max = 0.55, k = 3, n = 6)   # spike detector (steep: peaks only)
+auto    -> integrator  : hill(of = integrator, max = 1.1, k = 4, n = 4) # positive feedback -> bistable latch
+rest    -> integrator  : proportional(of = vmem, k = 0.008)             # resting potential biases the threshold
+integrator -> sink     : proportional(of = integrator, k = 0.12)        # SLOW leak: spikes accumulate
+
+spikes  -> follower    : hill(of = calcium, max = 10, k = 3, n = 6)     # the same detector...
+follower -> sink       : proportional(of = follower, k = 1.5)           # ...but a FAST leak: no memory, no latch
+
+# the whole model; and the same minus the one edge that carries the resting-potential
+# bias, so a depolarised cell and a hyperpolarised one decide identically.
+pathway decode : leak->calcium, store->calcium, calcium->pump, closed->open, open->closed, open->inactivated, reset_->shut, shut->reset_, spikes->integrator, auto->integrator, rest->integrator, integrator->sink, spikes->follower, follower->sink
+pathway no_vmem_bias : leak->calcium, store->calcium, calcium->pump, closed->open, open->closed, open->inactivated, reset_->shut, shut->reset_, spikes->integrator, auto->integrator, integrator->sink, spikes->follower, follower->sink

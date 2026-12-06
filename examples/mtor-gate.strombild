@@ -1,0 +1,108 @@
+# mTOR — the cell asks two questions before it builds anything
+#
+# mito-demand's motor needed BOTH feeds and said so with one `limiting` reaction:
+# `reservoir + adp -> atp`, the wheel turning at the pace of the scarcer input.
+# This model needs the same AND and CANNOT use that law, because mTORC1 does not
+# CONSUME what it reads. Amino acids and a growth-factor signal are conditions,
+# not ingredients — the complex switches on in their presence and they are still
+# there afterwards. `limiting` is a reaction rate over consumed inputs. So the
+# AND has to be built instead of declared, and building it is the model.
+#
+# IT IS BUILT THE WAY THE CELL BUILDS IT: AS TWO GATES IN SERIES, ON TWO ROUTES
+# THAT KNOW NOTHING ABOUT EACH OTHER.
+#   1. amino acids dock mTORC1 at the lysosome   (the Rag GTPases — the nutrient arm)
+#   2. a growth signal loads Rheb with GTP, and  (PI3K/AKT taking the TSC brake off)
+#      only a DOCKED complex meets an active Rheb
+# Neither step is sufficient. mTOR carries three states — free, docked, on — and
+# they sum to 1, so the switch is a conserved cycle rather than a level.
+#
+# THE OUTPUT HALF IS THE REASON THE WORD IS WORTH A MODEL. mTORC1 does not throttle
+# one flow. It chooses between two OPPOSITE programmes running between the SAME two
+# stocks:
+#
+#     aa -> protein   : product(by = mtor_on)    translation — build
+#     protein -> aa   : repress(of = mtor_on)    AUTOPHAGY  — eat yourself
+#
+# Two arrows, opposite directions, same pair of buckets, governed by the same node
+# in opposite senses. Turn mTORC1 off and the cell does not stop; it reverses.
+#
+# AND NOTE WHERE `aa` APPEARS TWICE. It is the `by` on the docking edge (a SIGNAL,
+# read and not spent) and the SOURCE of the translation edge (a BRICK, spent). The
+# same pool is the message and the material, which is the thing about leucine that
+# prose never manages to say in one picture.
+#
+# The four corners, which fall out rather than being coded (t = 120):
+#
+#   corner                  aa  protein  mtor_on  transl  autoph     NET
+#   both high  (60,60)   26.33   100.00     0.41    1.60    0.11   +1.49
+#   food only  (60, 0)   70.00     0.00     0.00    0.00    2.00   -2.00
+#   growth only ( 0,60)   6.88     0.00     0.22    0.23    0.78   -0.55
+#   both low   ( 0, 0)   25.00     0.00     0.00    0.00    2.00   -2.00
+#
+# READ THE SECOND ROW. Food at 60, no growth signal: the amino acid pool sits at
+# 70 and the protein is GONE. The cell ate itself while swimming in the stuff it
+# is made of. That is the sentence the word mTOR exists for, and no amount of
+# prose about "nutrient sensing" produces it.
+#
+# NET PROTEIN FLUX (translation - autophagy), rows = food, cols = growth:
+#
+#              0      15      30      45      60      80     100
+#   food   0   -2.00   -0.94   -0.69   -0.60   -0.55   -0.51   -0.49
+#   food  15   -2.00   -0.41   -0.10    0.00    0.05    0.09    0.12
+#   food  30   -2.00    0.08    0.40    0.51    0.56    0.60    0.63
+#   food  45   -2.00    0.52    0.86    0.98    1.03    1.08    1.10
+#   food  60   -2.00    0.94    1.30    1.43    1.49    1.54    1.57
+#   food  80   -2.00    1.48    1.88    2.03    2.10    2.16    2.20
+#   food 100   -2.00    2.00    2.46    2.63    2.72    2.79    2.83
+#
+# THE WHOLE TOP ROW IS NEGATIVE AND THE WHOLE LEFT COLUMN IS -2.00. There is no
+# amount of growth signal that rescues a starving cell and no amount of food that
+# rescues an unsignalled one. An OR gate has one safe corner; this has none. That
+# grid is the entire argument, and it is computed, not asserted.
+#
+# WHAT THIS MODEL DOES NOT DO, said plainly:
+#   * No basal Rheb tone. Here `growth = 0` means Rheb-GTP = 0 means mTORC1 = 0,
+#     strictly. A real cell has some tone and amino acids alone suppress autophagy
+#     partially, so the top-left corner is sharper here than in a dish. The strict
+#     version is what shows the AND; the softness is the price.
+#   * No mTORC2. "mTOR" names a subunit in two complexes with different partners
+#     and different jobs; everything here is mTORC1.
+#   * No AMPK. Energy is the third input to the same decision and is absent.
+#   * No division. A cell that grows divides; `protein` fills its range and stops.
+#     The clock is cell-fate.strombild's, one altitude up.
+
+node food        : range(0, 100), init(60) @ box(fill = squares)    # dial — nutrient supply
+node growth      : range(0, 100), init(60) @ box(fill = squares)    # dial — growth-factor signal
+node aa          : range(0, 100), init(40) @ bucket(fill = dots)    # free amino acids — signal AND brick
+node protein     : range(0, 100), init(40) @ bucket(fill = dots)    # cell mass
+
+node rheb_gdp    : range(0, 1), init(1) @ box(fill = dots)          # Rheb off — TSC has put it back
+node rheb_gtp    : range(0, 1), init(0) @ box(fill = dots)          # Rheb on — the growth arm's output
+
+node mtor_free   : range(0, 1), init(1) @ box(fill = dots)          # cytosolic, nowhere near a decision
+node mtor_docked : range(0, 1), init(0) @ box(fill = dots)          # at the lysosome, not yet switched on
+node mtor_on     : range(0, 1), init(0) @ box(fill = dots)          # active mTORC1
+
+external supply   # diet
+external waste    # amino acids oxidised — the leak that makes rest a real equilibrium
+
+supply -> aa : proportional(of = food, k = 0.06)                    # intake, set by the food dial
+aa -> waste  : proportional(of = aa,   k = 0.08)                    # basal loss — amino acids oxidised
+
+# --- the growth arm: a signal takes the brake off Rheb; TSC2 puts it back on
+rheb_gdp -> rheb_gtp : product(of = rheb_gdp, by = growth, k = 0.004)
+rheb_gtp -> rheb_gdp : proportional(of = rheb_gtp, k = 0.12)
+
+# --- the nutrient arm: amino acids RECRUIT the complex to the lysosome. `aa` is
+#     read here and not spent — this edge moves mTOR, not food.
+mtor_free   -> mtor_docked : product(of = mtor_free,   by = aa,       k = 0.006)
+mtor_docked -> mtor_free   : proportional(of = mtor_docked, k = 0.15)
+
+# --- the switch: only a DOCKED complex meets an active Rheb. this single edge is
+#     where the two arms finally touch, and it is why neither alone does anything.
+mtor_docked -> mtor_on     : product(of = mtor_docked, by = rheb_gtp, k = 0.40)
+mtor_on     -> mtor_docked : proportional(of = mtor_on, k = 0.20)
+
+# --- the two opposite programmes, same pair of stocks, same governing node
+aa      -> protein : product(of = aa, by = mtor_on, k = 0.15)              # translation
+protein -> aa      : repress(of = mtor_on, max = 2.0, k = 0.2, n = 4)      # autophagy

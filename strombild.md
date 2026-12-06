@@ -975,6 +975,194 @@ stays. So the "harmonic" the proposal predicted is real, and it belongs to the
 **red cell's lifespan**, not to the isotope. Isotopes set the size of the step; the
 conveyor sets the ringing. They are separable, and only one of them is disputed.
 
+### Calcium decode — a rhythm read against a threshold
+
+`calcium-decode.strombild`. The language already had an oscillator
+(*cell cycle*) and a threshold that snaps and remembers
+(*french flag — bistable*). This file is the first to wire one into the other,
+and it is the first model whose **input to a threshold is a rate rather than a
+level**.
+
+The biology is a decoding question, asked in one sentence by George & Bates
+(*Mechanisms Underlying Influence of Bioelectricity in Development*, Front Cell
+Dev Biol 2022): **"When cytosolic calcium rises how does the cell know whether
+to divide, die, send a molecular signal, or migrate?"** One messenger, four
+outcomes. The review's proposed answer is that the information is in the
+*rhythm*, and that a cell's resting membrane potential sets how easily a
+threshold is crossed.
+
+The ring is the cell cycle's, in calcium's clothes: calcium opens ER channels
+(fast, positive) and also inactivates them (slow, the delayed cut). The knob
+`ip3` buys **three** regimes, and two of them are a stock sitting still —
+
+| `ip3` | kind | what it is |
+|---|---|---|
+| ≤ 1.0 | `rest` | calcium 0.18 — nothing happens |
+| 1.25–1.5 | `rest` | calcium 2.30 — a **raised plateau with no rhythm in it** |
+| ≥ 1.75 | `oscillation` | period 23.4 → 6.4 as the knob rises |
+
+Two readouts then watch the same calcium through the same steep hill, differing
+only in their leak rate. `follower` drains fast and reports **spike size**: its
+peaks clear its line on every spike while its average never does. `integrator`
+drains slowly *and* reads itself (café-style positive feedback), so it is
+bistable — `equilibria` finds off at 0.20, a knife-edge at 3.44, on at 9.02 —
+and it reports **rate**: it latches only when spikes arrive often enough, then
+holds. Same messenger, same detector, two memories, and only one of them can see
+frequency.
+
+`vmem` is the second knob, a held node read as a steady bias into the
+integrator, and it reproduces the review's claim directly:
+
+| `vmem` | 0 | 3 | 6 | 9 |
+|---|---|---|---|---|
+| latches at `ip3` | 3.95 | 3.25 | 2.65 | 2.15 |
+| i.e. frequency | 0.104 | 0.080 | 0.067 | 0.055 |
+
+**The frequency a cell demands before committing falls by half across that
+range.** Two cells, the same rhythm, different decisions, differing only in what
+they were resting at. Drop the one bias edge (`pathway no_vmem_bias`) and
+resting potential stops mattering at all.
+
+**What it cost: no new rate law** — `hill`, `proportional` and `product` were
+all already here, the same payoff the cell cycle had. What it forced was two
+*readings*, because every reading in the language was a settle-and-read and this
+signal never settles. See `orbit` and `fateScan`'s `average` below.
+
+**What it does not claim.** The review asks how a cell chooses among four fates;
+this model has two decoders and names neither of them a fate, because which one
+gates division and which gates death is exactly what nobody knows. Naming
+`integrator` "divide" would invent the answer. The file also states three holes:
+the ER never depletes (a competing published mechanism this model cannot
+distinguish), amplitude is not held constant across the band, and `vmem` is a
+single number where the review's other half is Vmem *patterns across a tissue* —
+which is spatial, and Strombild is single-compartment.
+
+### Hes7 — a clock whose period is a length of DNA
+
+`hes7-clock.strombild`. *Red-cell cohort* forced `transit`, and used it for a red
+cell's 120-day life. This file uses the same conveyor for something that is not a
+lifetime at all: **the time it takes to read a gene.** Hes7 represses its own
+transcription, and the transcript spends about nineteen minutes in transcription
+and splicing before any protein exists. That lag is the whole difference between a
+thermostat and a clock.
+
+The two `pathway` lines are the two mice from Takashima et al. (PNAS 2011), who
+predicted from a model that removing the introns would abolish the oscillation and
+then made the animal: *"In these mice, Hes7 expression did not oscillate but
+occurred steadily, leading to severe segmentation defects."*
+
+| pathway | `orbit(model, "protein")` | period | amplitude |
+|---|---|---|---|
+| `with_introns` | oscillation | 117.8 min | 12.31 |
+| `no_introns` | drift | — | 0.05 |
+
+Sweeping `transit` is the finding, and it has two halves. **There is a floor**:
+below about three minutes of delay the loop does not oscillate at all, and between
+four and eight minutes it oscillates with an amplitude nothing downstream could
+read. A clock is not something you get by degrees. **And above the floor the
+period is nearly linear in the delay** — about 2.4 minutes of period per minute of
+delay, or roughly 1.2 minutes per kilobase of intron at a polymerase rate of
+2 kb/min. That is a falsifiable number about non-coding DNA, produced by a dial.
+
+The model added no rate law and no visual. What it did was find a second use for
+`transit` far from the one that forced it: the first was *how long a thing lives*,
+this is *how long a thing takes to read*, and the language cannot tell them apart —
+which is the right answer, because the loop cannot either.
+
+### mTOR — an AND the language could not declare, built in series instead
+
+`mtor-gate.strombild`. *Mito-demand* needed both of its feeds and said so in one
+line: `reservoir + adp -> atp : limiting(k)`, the wheel turning at the pace of the
+scarcer input. mTORC1 needs both of its inputs too and **cannot use that law**,
+because it does not consume what it reads. Amino acids and a growth-factor signal
+are conditions, not ingredients; `limiting` is a reaction rate over consumed
+inputs. `product` reads a second node and only one.
+
+So the AND is **built rather than declared**, as two gates in series on two routes
+that know nothing about each other — amino acids dock the complex at the lysosome,
+a growth signal loads Rheb with GTP, and only a docked complex meets an active
+Rheb. mTOR carries three states summing to 1, so the switch is a conserved cycle
+rather than a level. The AND emerges from the couplings, the way *cell fate*'s
+checkpoint does.
+
+The grid is the result, and it is computed rather than asserted — net protein flux
+(translation − autophagy) across both dials:
+
+|  | growth 0 | 15 | 30 | 60 | 100 |
+|---|---|---|---|---|---|
+| **food 0** | −2.00 | −0.94 | −0.69 | −0.55 | −0.49 |
+| **food 30** | −2.00 | +0.08 | +0.40 | +0.56 | +0.63 |
+| **food 60** | −2.00 | +0.94 | +1.30 | +1.49 | +1.57 |
+| **food 100** | −2.00 | +2.00 | +2.46 | +2.72 | +2.83 |
+
+**The whole top row is negative and the whole left column is −2.00.** No amount of
+growth signal rescues a starving cell and no amount of food rescues an unsignalled
+one. An OR gate has one safe corner; this has none.
+
+Two further things the file shows that prose does not. **The output is not a
+throttle, it is a reversal**: translation and autophagy are two edges running in
+*opposite directions between the same pair of stocks*, governed by the same node
+through `product(by = mtor_on)` and `repress(of = mtor_on)`. Turn mTORC1 off and
+the cell does not stop; it starts eating itself. At food 60 with the growth signal
+at zero the amino acid pool settles at 70 and the protein is **gone** — the cell
+ate itself while swimming in the stuff it is made of.
+
+And **`aa` appears twice, in two roles**: as the `by` on the docking edge (a
+signal, read and not spent) and as the *source* of the translation edge (a brick,
+spent). The same pool is the message and the material, which is the thing about
+leucine that a pathway diagram cannot draw.
+
+The model added no rate law and no visual. What it exposed is in the deferred list
+below.
+
+## Reading a model that never settles
+
+`equilibria`, `knifeEdge` and `fateScan` all ask *where does this come to rest*.
+A limit cycle has no answer, and the cell-cycle clock and the calcium oscillator
+rest nowhere. What carries their information is the shape of the loop.
+
+```
+orbit(model, "calcium")                  -> { kind, period, frequency,
+                                              amplitude, min, max, mean, cycles }
+orbit(model, "calcium", { pin: { ip3: 3 }, warm: 200, run: 400 })
+```
+
+`kind` is one of three, and no more until a model forces a fourth:
+
+- **`rest`** — flat. The amplitude floor is relative, so a stock resting at 9.8
+  and one resting at 0.02 are both at rest.
+- **`oscillation`** — crosses its own mean twice or more. `period` is measured
+  first-crossing to last over the interval count, interpolated between samples so
+  it does not quantise to the substep.
+- **`drift`** — moving, but it has not turned yet: a transient the observation
+  window was too short to resolve. It is reported as drift rather than handed a
+  period, because a period measured from half a turn is a fabrication.
+
+**The amplitude floor is the whole reason this is not three lines.** A resting
+stock still wobbles in the last bits of a float, and every wobble crosses the
+mean; counting them reports a confident period for a trajectory standing still.
+`calcium-decode` hits exactly this at `ip3 = 1.25`.
+
+`fateScan` gains two options from the same pressure:
+
+```
+fateScan(model, "ip3", ["integrator", "follower"],
+         { average: 150, orbit: "calcium" })
+```
+
+- **`average: T`** reads each readout as its **mean over a window** instead of
+  its value at one instant. On a model that settles the two agree, which is why
+  the default is still the snapshot. On a model that *oscillates* the snapshot
+  reports where the clock happened to stop — and since the stopping phase marches
+  with the sweep, the readout reads ON at a scattering of columns that is
+  **aliasing dressed as a boundary**. `calcium-decode`'s fast readout swings
+  0.00 → 3.34 over four time units at one pinned input; averaged, it correctly
+  reads ON nowhere.
+- **`orbit: "<node>"`** measures that node over the same window and hangs the
+  result on each column, so a scan can report the **frequency** the readouts are
+  being driven at rather than only the knob setting that produced it. When the
+  signal is a rhythm, that is the real x-axis.
+
 ## How it runs (engine sketch)
 
 Each step of the time loop:
@@ -1036,8 +1224,62 @@ integration rather than one-pass evaluation.
 - **Orbit / fate detection** — classifying whether a trajectory rests, loops, or
   is latched. First piece landed: `fateScan` reads the latched on/off *combination*
   of a set of stocks as one input is swept (the French flag), with `{from:"lo"|"hi"}`
-  tracing the two branches of a bistable switch's hysteresis. Still deferred: seeing
-  an **oscillation** (the cell-cycle limit cycle), which a settle-and-read scan can't.
+  tracing the two branches of a bistable switch's hysteresis.
+  **Resolved, and the warning in the old text understated it.** This bullet used to
+  end "still deferred: seeing an **oscillation** (the cell-cycle limit cycle), which
+  a settle-and-read scan can't", and `orbit` now sees one: period, frequency,
+  amplitude and a `rest`/`oscillation`/`drift` classification (see *Reading a model
+  that never settles*). What the old wording missed is that a settle-and-read scan
+  does not merely fail to see an oscillation — **it reports a confident wrong
+  answer**, because the phase it stops at marches with the sweep and the resulting
+  scatter looks like a boundary. That is a bug, not a gap, and it was live in
+  `fateScan` from the day the French flag landed; `average` fixes it.
+  Still deferred: `latched` as a *kind*. A latched stock reads as `rest` at a high
+  level, which is true but says less than it could, and nothing yet forces the
+  distinction — `calcium-decode` gets at it with `{from:"lo"|"hi"}` instead.
+- **A boundary that knows which way it crossed.** `fateScan`'s `boundaries` scans
+  for `!on[i-1] && on[i]` — an off→on transition — and returns `null` otherwise.
+  Its own doc comment says so ("the input level where it first latches ON (null if
+  never)"), so this is a stated limitation and not a bug; what the limitation
+  assumed is that **every fate is a turn-on**, which was true of every model in the
+  French-flag lineage. `bbb-import` is the first one whose outcome of interest turns
+  **off**: sweeping its driver returns `{ synapses: null, leakage: 4.92 }`, and the
+  `null` is for the readout the model is about. It is indistinguishable from *this
+  readout never changed*, and the information is sitting in `columns` the whole
+  time. The fix is small and non-breaking — report the direction, or carry a
+  falling boundary beside the rising one — and the reason to wait is the naming:
+  `boundaries` currently means one thing and would come to mean two.
+- **A reading whose answer is a TIME.** Every reading in the language answers
+  *where does this end up*: `equilibria` and `knifeEdge` find fixed points,
+  `fateScan` settles and reads, `orbit` measures a rhythm. **None reports when
+  something happened.** `bbb-import` is built on a published claim that is purely
+  an ordering — the barrier stops importing *before* it leaks — and on its `ageing`
+  pathway the quantities that state it (synapses fall at t = 152, leakage opens at
+  t = 247, the gap is 95) are all hand-rolled in a loop in the test file. The gap
+  between two events is also the therapeutic window, which makes it the most
+  clinically interesting number in that model and the only one the language cannot
+  say. Shape of the thing: given a trajectory and a set of nodes with lines, return
+  the time each crossed and in which direction. **It is the third kind of reading,
+  after settle-and-read and `orbit`, and the first that is about the path rather
+  than the destination.** Note it subsumes the bullet above — a crossing has a
+  direction — so the two should probably land together.
+- **Addressing one of several parallel edges.** Two edges with the same source and
+  destination share an id (`s->a`), and a `pathway` resolves every reference to the
+  **first** of them. Listing `s->a` twice activates one edge twice and silently
+  drops the other — a wrong model, with no error and no warning. `calcium-decode`
+  hit this with a basal leak and a CICR release both running `store -> calcium`, and
+  worked around it by giving the two fluxes distinct boundary sources (`leak` and
+  `store`), which reads better anyway. The fix is a question about edge *identity* —
+  names? ordinals? — and should not be invented without a model that the workaround
+  fails.
+- **An AND over nodes a flow does not consume.** `limiting` takes the minimum of a
+  reaction's *consumed* inputs; `product` multiplies two nodes but is a product, not
+  a bottleneck, and reads only two. A flow gated by two or more species it neither
+  consumes nor produces — a complex that switches on only in the presence of both —
+  has no single law, and `mtor-gate` builds it as two gates in series instead. That
+  workaround is arguably the better model, because the cell does it in series too,
+  so **this is a gap with a good workaround rather than a missing feature**, and it
+  should not be filled until a model arrives where the serial form is wrong.
 - **Multiple swappable visual views** of one model — only if the teaching tool
   wants "see the same model as buckets or as a phase portrait."
 - Additional rate laws and visual primitives, added one at a time as real models

@@ -942,6 +942,67 @@ function knifeEdge(model, nodeName, pathway = null) {
 }
 
 /* ---------------------------------------------------------------------
+ * ORBIT — measuring a trajectory that never settles. `equilibria` and
+ * `fateScan` both ask "where does this come to rest", and a limit cycle
+ * has no answer: the cell-cycle clock and the calcium oscillator rest
+ * nowhere. What carries their information is the *shape of the loop* —
+ * its period, its amplitude — and nothing in the language could report it.
+ *
+ * `trace` classifies and measures one sampled trajectory; `orbit` runs a
+ * model and hands it the samples. Three kinds, and no more until a model
+ * forces one: `rest` (flat), `oscillation` (crosses its own mean, twice
+ * or more), `drift` (moving, but not yet turning — a transient that the
+ * observation window was too short to resolve, which must NOT be reported
+ * as a period).
+ *
+ * The amplitude floor is the whole reason `trace` is not three lines: a
+ * resting stock still wobbles in the last digits of a float, and counting
+ * those crossings reports a confident period for a trajectory that is
+ * standing still. `calcium-decode` hits this at ip3 = 1.25.
+ * ------------------------------------------------------------------- */
+function trace(xs, sub, tol) {
+  const n = xs.length;
+  let min = Infinity, max = -Infinity, sum = 0;
+  for (const v of xs) { if (v < min) min = v; if (v > max) max = v; sum += v; }
+  const mean = sum / n;
+  const stats = { min, max, mean, amplitude: max - min, period: null, frequency: null, cycles: 0 };
+  // relative floor: a stock resting at 9.8 wobbles more in absolute terms
+  // than one resting at 0.02, and neither is oscillating.
+  if (stats.amplitude <= (tol != null ? tol : 1e-3) * Math.max(1, Math.abs(mean)))
+    return { kind: "rest", ...stats };
+
+  // upward crossings of the trajectory's own mean, interpolated between
+  // samples so the period doesn't quantise to the substep.
+  const times = [];
+  for (let i = 1; i < n; i++)
+    if (xs[i - 1] < mean && xs[i] >= mean)
+      times.push((i - 1 + (mean - xs[i - 1]) / (xs[i] - xs[i - 1])) * sub);
+  if (times.length < 2) return { kind: "drift", ...stats };
+
+  // first-to-last over the interval count, not a mean of intervals: one
+  // ragged crossing then biases the period by 1/cycles instead of by 1/2.
+  const period = (times[times.length - 1] - times[0]) / (times.length - 1);
+  return { kind: "oscillation", ...stats, period, frequency: 1 / period, cycles: times.length - 1 };
+}
+
+function orbit(model, nodeName, opts = {}) {
+  if (!model.nodes.has(nodeName)) return null;
+  const sub  = opts.sub || 0.02;
+  const warm = opts.warm != null ? opts.warm : 200;   // transient, discarded
+  const run  = opts.run  != null ? opts.run  : 400;   // observation window
+  const eng = new Engine(model);
+  if (opts.pathway) eng.setPathway(opts.pathway);
+  // pin held knobs (nothing flows in or out of them, so they stay put)
+  if (opts.pin) for (const [k, v] of Object.entries(opts.pin))
+    if (model.nodes.has(k)) eng.state.set(k, v);
+  eng.advance(warm, sub);
+  const xs = [];
+  const steps = Math.max(2, Math.round(run / sub));
+  for (let i = 0; i < steps; i++) { eng.advance(sub, sub); xs.push(eng.state.get(nodeName)); }
+  return { node: nodeName, warm, run, ...trace(xs, sub, opts.tol) };
+}
+
+/* ---------------------------------------------------------------------
  * FATE SCAN — the French-flag reading. Sweep one *input* node across its
  * range; at each level, pin it there and let the *readout* stocks settle,
  * then report whether each has latched above its switch line. One graded
@@ -949,13 +1010,31 @@ function knifeEdge(model, nodeName, pathway = null) {
  * that map is the flag. The model stays single-compartment — "position
  * along the gradient" collapses to the swept input value, exactly as café's
  * `init` is the experiment knob. Pure analysis over the same Engine.
- *   columns[i] = { x, levels:{readout:L}, on:{readout:bool} }
+ *   columns[i] = { x, levels:{readout:L}, on:{readout:bool}, orbit?:{…} }
  *   boundaries[readout] = input level where it first latches ON (null if never)
+ *
+ * `average` (model-time, default 0 = snapshot) reads each readout as its
+ * MEAN over a window instead of its value at one instant. On a model that
+ * settles the two agree, which is why the default is the snapshot. On a
+ * model that *oscillates* the snapshot reports where the clock happened to
+ * stop — and since the stopping point marches with the sweep, the readout
+ * reads ON at a scattering of columns that is aliasing, not a boundary.
+ * `calcium-decode`'s fast readout swings 0.00 → 3.34 over four time units
+ * at one pinned input; it forced this option.
+ *
+ * `orbit` names a node to measure over that same window, so a column can
+ * report the FREQUENCY the readouts are being driven at rather than only
+ * the knob setting that produced it. That is the real x-axis when the
+ * signal is a rhythm: see `orbit` above.
  * ------------------------------------------------------------------- */
 function fateScan(model, inputName, readoutNames, opts = {}) {
   if (!model.nodes.has(inputName)) return null;
   const samples = opts.samples || 160;
   const settle  = opts.settle  || 40;   // model-time to reach steady state
+  const orbitNode = opts.orbit && model.nodes.has(opts.orbit) ? opts.orbit : null;
+  // measuring an orbit needs a window; if one is asked for without an
+  // `average`, observe for as long as we settled.
+  const average = opts.average != null ? opts.average : (orbitNode ? settle : 0);
   const inNode = model.nodes.get(inputName);
   const lo = inNode.range ? inNode.range[0] : 0;
   const hi = inNode.range ? inNode.range[1] : Math.max(10, inNode.init || 10);
@@ -993,8 +1072,24 @@ function fateScan(model, inputName, readoutNames, opts = {}) {
     for (const n of readouts) seed(n);
     eng.advance(settle);
     const on = {}, levels = {};
-    for (const n of readouts) { const v = eng.state.get(n); levels[n] = v; on[n] = v >= lines.get(n); }
-    columns.push({ x, levels, on });
+    let orb = null;
+    if (average > 0) {
+      const sub = opts.sub || 0.02;
+      const steps = Math.max(2, Math.round(average / sub));
+      const acc = new Map(readouts.map(n => [n, 0]));
+      const track = orbitNode ? [] : null;
+      for (let i = 0; i < steps; i++) {
+        eng.advance(sub, sub);
+        for (const n of readouts) acc.set(n, acc.get(n) + eng.state.get(n));
+        if (track) track.push(eng.state.get(orbitNode));
+      }
+      for (const n of readouts) levels[n] = acc.get(n) / steps;
+      if (track) orb = { node: orbitNode, ...trace(track, sub, opts.tol) };
+    } else {
+      for (const n of readouts) levels[n] = eng.state.get(n);
+    }
+    for (const n of readouts) on[n] = levels[n] >= lines.get(n);
+    columns.push(orb ? { x, levels, on, orbit: orb } : { x, levels, on });
   }
 
   // turn-on boundary per readout: the input level where it first latches ON
@@ -1005,13 +1100,14 @@ function fateScan(model, inputName, readoutNames, opts = {}) {
       if (!columns[i - 1].on[n] && columns[i].on[n]) { b = (columns[i - 1].x + columns[i].x) / 2; break; }
     boundaries[n] = b;
   }
-  return { input: inputName, lo, hi, samples, settle, readouts, lines: Object.fromEntries(lines), columns, boundaries };
+  return { input: inputName, lo, hi, samples, settle, average, orbit: orbitNode,
+           readouts, lines: Object.fromEntries(lines), columns, boundaries };
 }
 
 return {
   VERSION: "0.1",
   RATE_LAWS, REACTION_LAWS, NODE_VISUALS, EDGE_VISUALS, FILL_KINDS, COMPARATORS, ASSIGN_OPS,
   isNumber, parseValue, splitTop, splitChannels, parseCall,
-  parseModel, Engine, layout, fitView, influences, equilibria, knifeEdge, fateScan,
+  parseModel, Engine, layout, fitView, influences, equilibria, knifeEdge, fateScan, trace, orbit,
 };
 });

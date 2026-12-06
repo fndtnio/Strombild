@@ -1,0 +1,229 @@
+# bbb-import — a door that closes before the wall breaks
+#
+# the punchline: this model needed NO new rate law and NO new keyword, because
+# `iron.strombild` already had its shape — a transporter whose abundance is its
+# own stock, gating a flux between two compartments. What it needed was a
+# READING, and a narrower one than expected. See WHAT IT COST THE LANGUAGE.
+#
+# THE BIOLOGY, AND WHY IT IS WORTH A FILE. The textbook picture of the
+# blood-brain barrier in Alzheimer's is a wall that breaks and lets harmful
+# things in. A 2026 paper inverts it:
+#
+#   Zhou H. et al., "The blood-brain barrier imports diverse plasma proteins for
+#   neuroprotection disrupted early in Alzheimer's models", Cell 2026,
+#   10.1016/j.cell.2026.10.039 (Yang lab, Gladstone).
+#
+# Of 861 plasma proteins tracked, **92 cross the barrier**, most made in distant
+# organs and especially the liver. So the barrier is not a wall with holes, it is
+# a selective IMPORTER, and the brain depends on proteins it does not make. The
+# paper follows one of them, APOA1: in the brain it prompts astrocytes to release
+# cholesterol that maintains synapses. In an Alzheimer's mouse model the barrier
+# **stopped importing APOA1 before it began to leak**, and that coincided with
+# loss of neuronal connections. Making the mice's LIVER produce extra APOA1
+# reduced the disease markers.
+#
+# Two claims, and only one of them is a claim about levels:
+#
+#   1. an import failure damages the brain                  <- a level claim
+#   2. the import fails BEFORE the barrier opens            <- an ORDER claim
+#
+# Claim 2 is why this file exists. Every reading Strombild had answers *where
+# does this come to rest*; `orbit` added *and if it never rests, what is the
+# rhythm*. Neither answers *which of these two things happened first*.
+#
+# HONESTY, UP FRONT. The primary paper was not read in full — it is paywalled,
+# and the mechanism below (astrocyte cholesterol release, the SR-B1 / ABCA1
+# receptors) comes from Nature's news summary of it. Everything causal here is
+# mouse. The human APOA1-Alzheimer's link is older and observational. **This
+# model is a restatement of one paper's claim in a form that can be checked for
+# self-consistency. It is not evidence for the claim.**
+#
+# ---------------------------------------------------------------------------
+# THE SHAPE, AND IT IS THE IRON GATE AGAIN
+#
+# `iron.strombild` has, for hepcidin and ferroportin:
+#
+#     membrane -> ferroportin : repress(of = hepcidin, ...)
+#     stores   -> plasma_iron : product(of = stores, by = ferroportin, ...)
+#
+# A gate whose abundance is a stock, multiplying a flux between compartments.
+# This file is the same two lines with the organs changed:
+#
+#     assembly    -> transporter : constant(...)         # the gate is made
+#     transporter -> suppressed  : product(of = transporter, by = disease, ...)
+#     apoa1_blood -> apoa1_brain : product(of = apoa1_blood, by = transporter, ...)
+#
+# **That is the whole of the novelty, and there is none.** A language earns
+# something when a new biology costs nothing: it means the shape was right.
+#
+# ---------------------------------------------------------------------------
+# THE ONE KNOB THAT IS THE DISEASE, AND THE ORDER IT PRODUCES
+#
+# `disease` is the driver — amyloid, tau, age, whatever the upstream insult is;
+# this model does not claim to know and does not model it. It does two separate
+# things, and the SEPARATION IS THE POINT:
+#
+#   * it removes the transporter, gradually and with no threshold
+#     (`product`, so the effect is linear in disease from zero);
+#   * it opens the barrier, late and steeply
+#     (`hill` with k = 6 and n = 8, so essentially nothing happens below 5).
+#
+# Measured, sweeping `disease` on `pathway held` with `liver` at 5, settle 600:
+#
+#     disease        0     1     2     3     4     5     6     8    10
+#     transporter  10.00  5.26  3.57  2.70  2.17  1.82  1.56  1.22  1.00
+#     apoa1_brain   2.86  1.74  1.25  0.98  0.80  0.68  0.59  0.47  0.38
+#     synapses      8.91  7.52  6.10  4.86  3.76  2.65  1.71  0.93  0.66
+#     leakage       0.00  0.00  0.00  0.02  0.23  1.13  3.00  5.45  5.90
+#
+# **Synapses cross their line (5) at about disease 2.7. Leakage crosses its line
+# (1) at about 4.95.** The door closes, the brain is already losing synapses,
+# and only later does the wall open. That is claim 2, built.
+#
+# Note what `apoa1_blood` does while that happens: it goes UP, 7.14 to 9.62,
+# because the import is one of its sinks and the sink is closing. **A plasma
+# marker rising while the brain starves** is the kind of thing this shape
+# predicts and a single-compartment model could not have said.
+#
+# And claim 1's experiment is one dial. At disease = 3, sweeping `liver`:
+#
+#     liver          2     5     8    10
+#     apoa1_brain   0.39  0.98  1.56  1.95
+#     synapses      1.32  4.86  7.06  7.89
+#
+# **Doubling hepatic output puts the synapses back over the line without
+# touching the brain, the barrier or the disease.** That is the mouse
+# experiment, and it is `mg25-dial`'s shape: build the claim as a dial and
+# report what it would have to be worth.
+#
+# ---------------------------------------------------------------------------
+# WHAT IS NOT HERE, AND IS NOT GUESSED
+#
+#   * **91 of the 92 proteins.** The paper's finding is a CATALOGUE; this file
+#     models one entry in it. Nothing here says APOA1 is the important one — the
+#     paper does not say that either.
+#   * **What `disease` is.** It is an undifferentiated driver with two effects
+#     and no mechanism. Giving it one would be inventing the thing the whole
+#     field is arguing about, and `../../Nordstern`'s `alzheimers` record rates
+#     `mechanism: partial` for exactly this reason.
+#   * **The leak carries nothing.** `leakage` opens and damages synapses by a
+#     lumped term. What actually crosses a leaky barrier — fibrinogen, albumin,
+#     thrombin, iron — is not modelled, so this file CANNOT compare the two
+#     failures' consequences. It can only order them.
+#   * **One compartment each side.** Blood and brain are a node apiece. There is
+#     no space, no vessel, no regional difference — the same limit
+#     `french-flag` and `calcium-decode` both state.
+#   * **Nothing oscillates and nothing is bistable.** Dynamically this is the
+#     dullest model in the directory: every stock is monotone in the knob. **Its
+#     entire content is the ORDER of two monotone events**, which is why it
+#     breaks the readings rather than the engine.
+#
+# ---------------------------------------------------------------------------
+# WHAT IT COST THE LANGUAGE — and the claim is NARROWER than it looked
+#
+# Before building this the guess was "`fateScan` already reads the order along a
+# swept driver; what is missing is only the timing." **Half of that was wrong,
+# and the model is what showed it.** Two gaps, both readings:
+#
+#   * **`fateScan`'s boundary detection is ONE-DIRECTIONAL, and it returns
+#     `null` rather than saying so.** Sweeping `disease` with readouts
+#     `synapses` and `leakage` returns
+#
+#         boundaries: { synapses: null, leakage: 4.95 }
+#
+#     `leakage` turns ON as the driver rises, so it gets a boundary. `synapses`
+#     start ON at disease 0 and go OFF at 2.7 — and the scan reports **nothing
+#     at all** for them. The code is doing what its own comment says ("the input
+#     level where it first latches ON (null if never)"), so this is a stated
+#     limitation and not a bug. But the limitation assumed **every fate is a
+#     turn-on**, which was true of every model in the French-flag lineage, and
+#     `null` here is indistinguishable from *this readout never changed*.
+#     **It is silently wrong about the more important of the two readouts.**
+#     This is the first model whose outcome of interest turns OFF.
+#
+#   * **Nothing reports WHEN, along one trajectory.** On the full `pathway
+#     ageing`, where `disease` rises by 0.02 per unit time instead of being
+#     held, the honest version of the paper's sentence is measurable:
+#
+#         synapses fell below 5 at t = 152.0
+#         leakage rose above 1 at t = 247.3
+#         gap = 95.3
+#
+#     and **every one of those three numbers was hand-rolled in a loop outside
+#     the language.** `equilibria` asks where it ends. `fateScan` settles and
+#     reads. `orbit` measures a rhythm — asked for one here it correctly answers
+#     `drift`, which is true and useless. Not one of them reports a time at
+#     which something happened, so the gap between the two failures — the
+#     paper's actual quantity, and the whole therapeutic window — cannot be
+#     stated in the language that holds the model.
+#
+# So two forced readings, neither a rate law and neither a keyword: a boundary
+# that knows which way it crossed, and **a reading whose answer is a time.**
+# The third kind, after settle-and-read and `orbit`.
+#
+# try it: run `ageing` and watch the buckets go in order — transporter first,
+# then synapses, and only then leakage. The whole claim is in that order, and
+# the language can draw it and cannot yet report it.
+
+node disease     : range(0, 10), init(0)                              # KNOB (held) / rising (ageing): the upstream insult
+node liver       : range(0, 10), init(5)                              # KNOB: hepatic APOA1 output (held)
+node transporter : range(0, 12), init(10) @ bucket(fill = dots)       # the barrier's importer — SR-B1/ABCA1
+node apoa1_blood : range(0, 24), init(0)  @ bucket(fill = dots)       # plasma APOA1
+node apoa1_brain : range(0, 6),  init(0)  @ bucket(fill = dots)       # APOA1 that got in
+node cholesterol : range(0, 6),  init(0)                              # astrocyte-released, ABCA1-dependent
+node synapses    : range(0, 10), init(0)  @ bucket(threshold = 5)     # the readout that matters
+node leakage     : range(0, 6),  init(0)  @ bucket(threshold = 1)     # non-selective opening — the LATE event
+
+external hepatocytes   # where plasma APOA1 is made (the liver node is the dial on this)
+external catabolism    # plasma clearance of APOA1
+external csf           # bulk flow out of the brain
+external assembly      # where barrier transporter is made
+external turnover      # baseline transporter turnover
+external suppressed    # transporter lost to the disease
+external astrocytes    # the cholesterol source (reads APOA1, does not consume it)
+external used          # cholesterol consumed by membrane maintenance
+external repair        # synapse maintenance source
+external pruned        # baseline synapse turnover
+external damaged       # synapses lost to what the open barrier lets in
+external barrier       # the tight junction, as a source of leakiness
+external sealed        # leakiness repaired
+external age           # the driver's inflow — ACTIVE ONLY IN `pathway ageing`
+
+# --- the driver -----------------------------------------------------------
+# held at its init value unless this edge is active, because fateScan pins its
+# swept input by SETTING the state and an inflow would walk it off the pin.
+age         -> disease     : constant(c = 0.02)                          # ~500 time units to cross the range
+
+# --- plasma pool ----------------------------------------------------------
+hepatocytes -> apoa1_blood : proportional(of = liver, k = 1.0)           # the organ far from the disease
+apoa1_blood -> catabolism  : proportional(of = apoa1_blood, k = 0.5)
+
+# --- the gated import: the iron gate, in a different pair of organs -------
+assembly    -> transporter : constant(c = 1.0)                           # made continuously
+transporter -> turnover    : proportional(of = transporter, k = 0.1)     # rests at 10 when well
+transporter -> suppressed  : product(of = transporter, by = disease, k = 0.09)   # EARLY, no threshold
+apoa1_blood -> apoa1_brain : product(of = apoa1_blood, by = transporter, k = 0.02)  # <<< the door
+apoa1_brain -> csf         : proportional(of = apoa1_brain, k = 0.5)
+
+# --- APOA1 -> astrocyte cholesterol -> synapse maintenance ---------------
+astrocytes  -> cholesterol : hill(of = apoa1_brain, max = 3.0, k = 1.0, n = 2)   # read-only: APOA1 prompts, is not consumed
+cholesterol -> used        : proportional(of = cholesterol, k = 0.5)
+repair      -> synapses    : proportional(of = cholesterol, k = 1.0)
+synapses    -> pruned      : proportional(of = synapses, k = 0.6)
+
+# --- and the wall, opening late ------------------------------------------
+barrier     -> leakage     : hill(of = disease, max = 3.0, k = 6.0, n = 8)       # nothing below ~5
+leakage     -> sealed      : proportional(of = leakage, k = 0.5)
+synapses    -> damaged     : product(of = synapses, by = leakage, k = 0.1)       # the lumped consequence
+
+# the whole model, with the driver rising in time — the trajectory the paper
+# describes, and the one no reading can report the timing of.
+pathway ageing : age->disease, hepatocytes->apoa1_blood, apoa1_blood->catabolism, assembly->transporter, transporter->turnover, transporter->suppressed, apoa1_blood->apoa1_brain, apoa1_brain->csf, astrocytes->cholesterol, cholesterol->used, repair->synapses, synapses->pruned, barrier->leakage, leakage->sealed, synapses->damaged
+
+# the same model with `disease` held, so it can be swept as a dial. This is the
+# pathway every analysis below uses.
+pathway held : hepatocytes->apoa1_blood, apoa1_blood->catabolism, assembly->transporter, transporter->turnover, transporter->suppressed, apoa1_blood->apoa1_brain, apoa1_brain->csf, astrocytes->cholesterol, cholesterol->used, repair->synapses, synapses->pruned, barrier->leakage, leakage->sealed, synapses->damaged
+
+# the import arm deleted — the barrier imports nothing and the only thing the
+# disease does is open the wall. The "what if claim 1 were false" pathway.
+pathway leak_only : hepatocytes->apoa1_blood, apoa1_blood->catabolism, assembly->transporter, transporter->turnover, transporter->suppressed, apoa1_brain->csf, astrocytes->cholesterol, cholesterol->used, repair->synapses, synapses->pruned, barrier->leakage, leakage->sealed, synapses->damaged

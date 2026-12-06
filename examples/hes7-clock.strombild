@@ -1,0 +1,112 @@
+# Hes7 — the clock whose pendulum is a length of non-coding DNA
+#
+# A VERTEBRA IS CUT EVERY TIME THIS LOOP GOES ROUND, AND WHAT SETS THE PERIOD IS
+# HOW LONG THE GENE TAKES TO READ.
+#
+# Hes7 is a repressor that represses its own transcription. Written as instant
+# feedback that is a thermostat: it finds a level and sits there. Written with
+# the delay that is actually in it — transcription and splicing of a gene with
+# introns — it is an oscillator, and that oscillator is the segmentation clock
+# that cuts the body axis into somites.
+#
+# Takashima et al. (PNAS 2011) measured the delay at about 19 minutes, predicted
+# from a model that removing it would abolish the oscillation, and then built the
+# mouse: "In these mice, Hes7 expression did not oscillate but occurred steadily,
+# leading to severe segmentation defects." THIS FILE IS THAT PAIR OF MICE, as two
+# pathways over one graph.
+#
+#   pathway with_introns : locus -> pol -> mrna     the transcript spends 19 min in transit
+#   pathway no_introns   : locus ------> mrna       the delay line is bypassed
+#
+# SELECT ONE. With no pathway selected both routes run and you get a cell that
+# both has and has not got introns — which is nobody, and which the engine
+# obligingly simulates: oscillation, period 94.2, amplitude 3.97, half-way
+# between the two mice and describing neither.
+#
+# THE DELAY LINE IS A CONVEYOR, WHICH IS THE SAME FEATURE red-cell-cohort FORCED.
+# `transit(19)` holds what enters for nineteen minutes and `expire()` collects it.
+# There the conveyor was a red cell's 120-day life; here it is the length of a
+# gene being spooled past a polymerase at a fixed rate. Both are "a thing that
+# takes a known time", and the oscillation both produce is the same mechanism —
+# a long fixed lag inside a negative feedback loop.
+#
+# WHAT THE MODEL ANSWERS, computed by `orbit(model, "protein")`:
+#
+#   pathway         kind          period      amplitude
+#   with_introns    oscillation   117.8 min     12.31
+#   no_introns      drift            —           0.05
+#
+# 117.8 minutes against a mouse somite clock of roughly 120. See the honesty note
+# at the bottom before being impressed by that.
+#
+# AND THE DIAL IS `transit`, WHICH IS THE WHOLE POINT. Sweep it and the clock
+# changes gear. The right-hand column converts minutes into kilobases at an
+# RNA Pol II elongation rate of about 2 kb/min — so it reads as a length of DNA:
+#
+#   delay   intron      kind          period    amplitude
+#   1 min    2 kb     drift             —         0.07     no clock
+#   2 min    4 kb     drift             —         0.09     no clock
+#   4 min    8 kb     oscillation      81.0       0.20     a clock nothing could read
+#   8 min   16 kb     oscillation      95.0       1.04
+#  12 min   24 kb     oscillation     102.9       3.93
+#  19 min   38 kb     oscillation     117.8      12.31     <- the measured delay
+#  30 min   60 kb     oscillation     143.4      29.60
+#  60 min  120 kb     oscillation     214.8      59.60
+#
+# TWO READINGS, AND THE SECOND IS THE ONE WORTH ARGUING WITH.
+#
+# First: there is a FLOOR. Below about three minutes of delay the loop does not
+# oscillate at all — it drifts to a level and stays. Between four and eight
+# minutes it technically oscillates with an amplitude nothing downstream could
+# distinguish from noise. So a clock is not something you get by degrees; there
+# is a minimum length of gene below which there is no rhythm to read.
+#
+# Second: PERIOD IS NEARLY LINEAR IN LENGTH. Over the range above the slope is
+# about 2.4 minutes of period per minute of delay, or roughly 1.2 minutes per
+# kilobase of intron. That is a falsifiable number and it says the direction a
+# published experiment went: reducing Hes7's introns gives a FASTER clock, and a
+# faster clock cuts MORE somites, which is more vertebrae.
+#
+# WHAT THE FILE DOES NOT CLAIM, and the first one matters most:
+#   * The 117.8 is partly tuned. The protein half-life (20 min) was chosen from
+#     three candidates, and the translation gain is fixed by the requirement that
+#     the resting protein level sit at the repression threshold. Landing near 120
+#     is agreement, not prediction. What is NOT tuned is the qualitative result:
+#     every parameter set tried oscillates with the delay and rests without it.
+#   * The conveyor is a PERFECTLY sharp delay. Co-transcriptional splicing is not.
+#     Same simplification red-cell-cohort names about red cell lifespan, and the
+#     same direction: sharper than the truth, where the alternative is memoryless.
+#   * mRNA export, translation and nuclear import are all folded into the two
+#     first-order lags. Only the intron delay is modelled as a delay.
+#   * ACROSS SPECIES THIS DOES NOT PREDICT ANATOMY. A 2020 comparison found no
+#     relationship between Hes7 intron number and vertebral number across
+#     mammals. The delay is necessary for the clock and is evidently not the knob
+#     evolution turns to change the body plan.
+#   * There is no wavefront. A somite needs a clock AND a travelling front; this
+#     is only the clock. The thing that converts a rhythm into a boundary is not
+#     in this file.
+
+node pol     : range(0, 200), init(0), transit(19) @ box(fill = dots)
+                                     # the transcript in transit — a CONVEYOR: 19 minutes of intron
+node mrna    : range(0, 200), init(0) @ bucket(fill = dots)      # mature Hes7 message
+node protein : range(0, 200), init(0) @ bucket(fill = dots, threshold = 45)
+                                     # Hes7 protein — the repressor. threshold marks its own half-repression point
+
+external locus        # the Hes7 gene — where initiation happens
+external degraded_m   # message degraded
+external ribosome     # amino acids and ribosomes — translation reads the message and does not spend it
+external degraded_p   # protein degraded
+
+# AUTOREPRESSION, down the spliced route. The transcript enters the delay line.
+locus    -> pol         : repress(of = protein, max = 1.0, k = 45, n = 6)
+pol      -> mrna        : expire()                                    # it emerges 19 minutes later
+
+# the same autorepression with the delay line bypassed — the intronless mouse
+locus    -> mrna        : repress(of = protein, max = 1.0, k = 45, n = 6)
+
+mrna     -> degraded_m  : proportional(of = mrna, k = 0.03466)        # 20-minute half-life
+ribosome -> protein     : proportional(of = mrna, k = 0.10810)        # translation: reads the message, consumes it not
+protein  -> degraded_p  : proportional(of = protein, k = 0.03466)     # 20-minute half-life
+
+pathway with_introns : locus->pol, pol->mrna, mrna->degraded_m, ribosome->protein, protein->degraded_p
+pathway no_introns   : locus->mrna, mrna->degraded_m, ribosome->protein, protein->degraded_p
